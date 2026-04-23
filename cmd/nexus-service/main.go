@@ -3,29 +3,29 @@ package main
 import (
 	"log"
 	"net/http"
-	"shop/config"
-	"shop/internal/handler"
-	"shop/internal/repository/postgres"
-	"shop/internal/router"
-	"shop/internal/service"
 	"time"
+
+	"nexus/config"
+	"nexus/internal/handler"
+	"nexus/internal/repository/sqlite"
+	"nexus/internal/router"
+	"nexus/internal/service"
 )
 
 func main() {
 	cfg := config.Load()
 
-	db, err := postgres.NewDB(cfg.DatabaseURL)
-
+	db, err := sqlite.NewDB(cfg.DSN)
 	if err != nil {
 		log.Fatalf("db connect: %v", err)
 	}
 	defer db.Close()
 
-	productRepo := postgres.NewProductRepo(db)
-	productService := service.NewProductService(productRepo)
-	productHandler := handler.NewProductHandler(productService)
+	clipboardRepo := sqlite.NewClipboardRepo(db)
+	clipboardService := service.NewClipboardService(clipboardRepo)
+	clipboardHandler := handler.NewClipboardHandler(clipboardService)
 
-	r := router.NewRouter(productHandler)
+	r := router.New(clipboardHandler)
 
 	srv := &http.Server{
 		Addr:         cfg.Addr,
