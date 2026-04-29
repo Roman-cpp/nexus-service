@@ -1,19 +1,30 @@
 name: ${SERVICE_NAME}-dev
 services:
+  nexus-migrate:
+    build: .
+    entrypoint: ["/app/nexus-migrate", "-dsn=/data/nexus.sqlite"]
+    restart: on-failure
+    environment:
+      SERVICE_NAME: ${SERVICE_NAME:-nexus-service}
+      SERVICE_ENV: ${SERVICE_ENV:-local}
+    volumes:
+      - sqlite_data:/data
+
   nexus-service:
     build: .
     restart: unless-stopped
+    depends_on:
+      nexus-migrate:
+        condition: service_completed_successfully
     environment:
       SERVICE_NAME: ${SERVICE_NAME:-nexus-service}
       SERVICE_ENV: ${SERVICE_ENV:-local}
       SERVICE_PORT: ${SERVICE_PORT:-8080}
-      DB_HOST: postgres
-      DB_PORT: ${DB_PORT:-5432}
-      DB_USER: ${DB_USER:-postgres}
-      DB_PASSWORD: ${DB_PASSWORD:-postgres}
-      DB_NAME: ${DB_NAME:-nexus-db}
+      DSN: /data/nexus.sqlite
     ports:
       - "8085:${SERVICE_PORT:-8080}"
+    volumes:
+      - sqlite_data:/data
 
 volumes:
-  postgres_data:
+  sqlite_data:

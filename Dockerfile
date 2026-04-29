@@ -1,38 +1,28 @@
 # ── Build stage ──────────────────────────────────────────────────────────────
 FROM golang:1.24-alpine AS builder
 
+RUN apk --no-cache add gcc musl-dev
+
 WORKDIR /app
 
-# Копируем файлы зависимостей
 COPY go.mod go.sum ./
 RUN go mod download
 
-# Копируем весь исходный код
 COPY . .
 
-# Собираем бинарник
-RUN CGO_ENABLED=0 GOOS=linux go build -o /nexus-service ./cmd/nexus-service/main.go
+RUN CGO_ENABLED=1 GOOS=linux go build -o /nexus-service ./cmd/nexus-service/main.go
+RUN CGO_ENABLED=1 GOOS=linux go build -o /nexus-migrate ./cmd/migrate/main.go
 
 # ── Runtime stage ─────────────────────────────────────────────────────────────
 FROM alpine:3.20
 
-# Устанавливаем необходимые пакеты
-RUN apk --no-cache add ca-certificates tzdata
+RUN apk --no-cache add ca-certificates tzdata musl
 
 WORKDIR /app
 
-# Копируем бинарник из builder
 COPY --from=builder /nexus-service .
-
-# Копируем папку с миграциями (ВАЖНО!)
-# COPY --from=builder /app/migrations ./migrations
-
-# Проверяем, что миграции скопировались (опционально, для отладки)
-# RUN ls -la /app/migrations/
+COPY --from=builder /nexus-migrate .
 
 EXPOSE 8100
-
-# Используем переменную окружения для пути к миграциям
-# ENV MIGRATIONS_PATH=/app/migrations
 
 ENTRYPOINT ["/app/nexus-service"]
