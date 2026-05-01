@@ -1,0 +1,149 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+
+	"nexus/internal/domain/fileshare"
+	"nexus/pkg/pagination"
+)
+
+type FileShareRepo struct {
+	db *sql.DB
+}
+
+func NewFileShareRepo(db *sql.DB) *FileShareRepo {
+	return &FileShareRepo{db: db}
+}
+
+type scanner interface {
+	Scan(dest ...any) error
+}
+
+func scanFileShare(row scanner) (*fileshare.FileShare, error) {
+	f := &fileshare.FileShare{}
+	var expiresAt sql.NullTime
+	var maxDownloads sql.NullInt64
+	err := row.Scan(
+		&f.ID, &f.FileName, &f.Size, &f.ContentType, &f.StoragePath,
+		&f.Token, &expiresAt, &maxDownloads, &f.Downloads, &f.CreatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if expiresAt.Valid {
+		f.ExpiresAt = &expiresAt.Time
+	}
+	if maxDownloads.Valid {
+		n := int(maxDownloads.Int64)
+		f.MaxDownloads = &n
+	}
+	return f, nil
+}
+
+func (r *FileShareRepo) Save(ctx context.Context, f *fileshare.FileShare) error {
+	_, err := r.db.ExecContext(ctx,
+		`INSERT INTO file_shares (id, file_name, size, content_type, storage_path, token, expires_at, max_downloads, downloads, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		f.ID, f.FileName, f.Size, f.ContentType, f.StoragePath,
+		f.Token, f.ExpiresAt, f.MaxDownloads, f.Downloads, f.CreatedAt,
+	)
+	return err
+}
+
+func (r *FileShareRepo) GetByID(ctx context.Context, id fileshare.FileShareID) (*fileshare.FileShare, error) {
+	row := r.db.QueryRowContext(ctx,
+		`SELECT id, file_name, size, content_type, storage_path, token, expires_at, max_downloads, downloads, created_at
+		 FROM file_shares WHERE id = ?`, id,
+	)
+	f, err := scanFileShare(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fileshare.ErrNotFound
+	}
+	return f, err
+}
+
+func (r *FileShareRepo) GetByToken(ctx context.Context, token fileshare.Token) (*fileshare.FileShare, error) {
+	row := r.db.QueryRowContext(ctx,
+		`SELECT id, file_name, size, content_type, storage_path, token, expires_at, max_downloads, downloads, created_at
+		 FROM file_shares WHERE token = ?`, token,
+	)
+	f, err := scanFileShare(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fileshare.ErrNotFound
+	}
+	return f, err
+}
+
+func (r *FileShareRepo) List(ctx context.Context, p pagination.Params) (*pagination.Result[*fileshare.FileShare], error) {
+	if p.Limit <= 0 {
+		p.Limit = 20
+	}
+	if p.Page <= 0 {
+		p.Page = 1
+	}
+	offset := (p.Page - 1) * p.Limit
+
+	var total int
+	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM file_shares`).Scan(&total); err != nil {
+		return nil, err
+	}
+
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT id, file_name, size, content_type, storage_path, token, expires_at, max_downloads, downloads, created_at
+		 FROM file_shares ORDER BY created_at DESC LIMIT ? OFFSET ?`,
+		p.Limit, offset,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make([]*fileshare.FileShare, 0, p.Limit)
+	for rows.Next() {
+		f, err := scanFileShare(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, f)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	totalPages := total / p.Limit
+	if total%p.Limit != 0 {
+		totalPages++
+	}
+
+	return &pagination.Result[*fileshare.FileShare]{
+		Items:      items,
+		Total:      total,
+		Page:       p.Page,
+		Limit:      p.Limit,
+		TotalPages: totalPages,
+	}, nil
+}
+
+func (r *FileShareRepo) IncrementDownloads(ctx context.Context, id fileshare.FileShareID) error {
+	_, err := r.db.ExecContext(ctx,
+		`UPDATE file_shares SET downloads = downloads + 1 WHERE id = ?`, id,
+	)
+	return err
+}
+
+func (r *FileShareRepo) Delete(ctx context.Context, id fileshare.FileShareID) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM file_shares WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return fileshare.ErrNotFound
+	}
+	return nil
+}

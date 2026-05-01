@@ -1,0 +1,64 @@
+package fileshare
+
+import (
+	"crypto/rand"
+	"fmt"
+	"time"
+)
+
+type FileShareID string
+type Token string
+
+type FileShare struct {
+	ID           FileShareID `json:"id"`
+	FileName     string      `json:"file_name"`
+	Size         int64       `json:"size"`
+	ContentType  string      `json:"content_type"`
+	StoragePath  string      `json:"-"`
+	Token        Token       `json:"token"`
+	ExpiresAt    *time.Time  `json:"expires_at,omitempty"`
+	MaxDownloads *int        `json:"max_downloads,omitempty"`
+	Downloads    int         `json:"downloads"`
+	CreatedAt    time.Time   `json:"created_at"`
+}
+
+func NewFileShare(fileName, contentType string, size int64, storagePath string, expiresAt *time.Time, maxDownloads *int) *FileShare {
+	return &FileShare{
+		ID:           newID(),
+		FileName:     fileName,
+		Size:         size,
+		ContentType:  contentType,
+		StoragePath:  storagePath,
+		Token:        newToken(),
+		ExpiresAt:    expiresAt,
+		MaxDownloads: maxDownloads,
+		Downloads:    0,
+		CreatedAt:    time.Now(),
+	}
+}
+
+func (f *FileShare) IsExpired() bool {
+	return f.ExpiresAt != nil && time.Now().After(*f.ExpiresAt)
+}
+
+func (f *FileShare) IsDownloadable() bool {
+	if f.IsExpired() {
+		return false
+	}
+	if f.MaxDownloads != nil && f.Downloads >= *f.MaxDownloads {
+		return false
+	}
+	return true
+}
+
+func newID() FileShareID {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return FileShareID(fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:]))
+}
+
+func newToken() Token {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return Token(fmt.Sprintf("%x", b))
+}

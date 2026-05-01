@@ -9,8 +9,9 @@ import (
 	"nexus/internal/handler"
 )
 
-func New(h *handler.ClipboardHandler) *chi.Mux {
+func New(h *handler.ClipboardHandler, fh *handler.FileShareHandler) *chi.Mux {
 	r := chi.NewRouter()
+	r.Use(middleware.RedirectSlashes)
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
 
@@ -27,6 +28,13 @@ func New(h *handler.ClipboardHandler) *chi.Mux {
 			r.Get("/{id}", h.GetByID)
 			r.Put("/{id}", h.Update)
 			r.Delete("/{id}", h.Delete)
+		})
+		r.Route("/files", func(r chi.Router) {
+			r.Post("/", fh.Upload)
+			r.Get("/", fh.List)
+			r.Get("/dl/{token}", fh.Download)
+			r.Get("/{id}", fh.GetByID)
+			r.Delete("/{id}", fh.Delete)
 		})
 	})
 

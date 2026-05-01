@@ -1,0 +1,181 @@
+# FileShare API
+
+Base path: `/api/v1/files`
+
+## Объект FileShare
+
+```json
+{
+  "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+  "file_name": "report.pdf",
+  "size": 204800,
+  "content_type": "application/pdf",
+  "token": "3f8a1c2e9d4b7a6f0e5c2d1b8a9f4e3c",
+  "expires_at": "2026-05-01T12:00:00Z",
+  "max_downloads": 5,
+  "downloads": 2,
+  "created_at": "2026-04-30T10:00:00Z"
+}
+```
+
+| Поле           | Тип      | Описание                                        |
+|----------------|----------|-------------------------------------------------|
+| `id`           | string   | Внутренний идентификатор                        |
+| `file_name`    | string   | Оригинальное имя файла                          |
+| `size`         | integer  | Размер в байтах (макс. 100 MB)                  |
+| `content_type` | string   | MIME-тип файла                                  |
+| `token`        | string   | Публичный токен для скачивания                  |
+| `expires_at`   | string?  | Срок жизни ссылки (RFC3339), `null` = бессрочно |
+| `max_downloads`| integer? | Лимит скачиваний, `null` = без лимита           |
+| `downloads`    | integer  | Количество скачиваний                           |
+| `created_at`   | string   | Дата загрузки (RFC3339)                         |
+
+---
+
+## Endpoints
+
+### POST /api/v1/files — загрузить файл
+
+**Content-Type:** `multipart/form-data`
+
+| Поле            | Тип    | Обязательно | Описание                                |
+|-----------------|--------|-------------|-----------------------------------------|
+| `file`          | file   | да          | Файл (макс. 100 MB)                     |
+| `expires_at`    | string | нет         | Дата истечения ссылки (RFC3339)         |
+| `max_downloads` | string | нет         | Целое число > 0, лимит скачиваний       |
+
+**Ответ `201 Created`**
+
+```json
+{
+  "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+  "file_name": "report.pdf",
+  "size": 204800,
+  "content_type": "application/pdf",
+  "token": "3f8a1c2e9d4b7a6f0e5c2d1b8a9f4e3c",
+  "expires_at": "2026-05-01T12:00:00Z",
+  "max_downloads": 5,
+  "downloads": 0,
+  "created_at": "2026-04-30T10:00:00Z"
+}
+```
+
+**Пример:**
+
+```bash
+curl -X POST http://localhost:8080/api/v1/files \
+  -F "file=@report.pdf" \
+  -F "expires_at=2026-05-01T12:00:00Z" \
+  -F "max_downloads=5"
+```
+
+---
+
+### GET /api/v1/files/dl/{token} — скачать файл
+
+Публичный endpoint. Скачивает файл по токену из объекта `FileShare`.
+
+**URL параметры:**
+
+| Параметр | Описание                   |
+|----------|----------------------------|
+| `token`  | Значение поля `token`      |
+
+**Ответ `200 OK`**
+
+```
+Content-Type: application/pdf
+Content-Disposition: attachment; filename="report.pdf"
+Content-Length: 204800
+
+<binary data>
+```
+
+**Пример:**
+
+```bash
+curl -OJ http://localhost:8080/api/v1/files/dl/3f8a1c2e9d4b7a6f0e5c2d1b8a9f4e3c
+```
+
+---
+
+### GET /api/v1/files — список файлов
+
+**Query параметры:**
+
+| Параметр | Тип     | По умолчанию | Описание       |
+|----------|---------|-------------|----------------|
+| `page`   | integer | `1`         | Номер страницы |
+| `limit`  | integer | `20`        | Размер страницы|
+
+**Ответ `200 OK`**
+
+```json
+{
+  "data": [
+    {
+      "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      "file_name": "report.pdf",
+      "size": 204800,
+      "content_type": "application/pdf",
+      "token": "3f8a1c2e9d4b7a6f0e5c2d1b8a9f4e3c",
+      "downloads": 2,
+      "created_at": "2026-04-30T10:00:00Z"
+    }
+  ],
+  "pagination": {
+    "total": 42,
+    "page": 1,
+    "limit": 20,
+    "total_pages": 3
+  }
+}
+```
+
+---
+
+### GET /api/v1/files/{id} — метаданные файла
+
+**URL параметры:**
+
+| Параметр | Описание              |
+|----------|-----------------------|
+| `id`     | Идентификатор файла   |
+
+**Ответ `200 OK`** — объект FileShare.
+
+---
+
+### DELETE /api/v1/files/{id} — удалить файл
+
+Удаляет метаданные и байты файла из хранилища.
+
+**URL параметры:**
+
+| Параметр | Описание              |
+|----------|-----------------------|
+| `id`     | Идентификатор файла   |
+
+**Ответ `204 No Content`**
+
+---
+
+## Ошибки
+
+Все ошибки возвращаются в формате:
+
+```json
+{
+  "code": "Not Found",
+  "message": "fileshare: not found"
+}
+```
+
+| HTTP статус | Условие                                      |
+|-------------|----------------------------------------------|
+| `400`       | Невалидное имя файла, неверный формат полей  |
+| `403`       | Лимит скачиваний исчерпан                    |
+| `404`       | Файл не найден                               |
+| `410 Gone`  | Срок жизни ссылки истёк                      |
+| `413`       | Файл превышает 100 MB                        |
+| `500`       | Внутренняя ошибка сервера                    |

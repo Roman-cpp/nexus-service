@@ -3,8 +3,9 @@ package config
 import "os"
 
 type Config struct {
-	Addr string
-	DSN  string
+	Addr       string
+	DSN        string
+	StorageDir string
 }
 
 func Load() Config {
@@ -16,5 +17,9 @@ func Load() Config {
 	if dsn == "" {
 		dsn = "./nexus.sqlite"
 	}
-	return Config{Addr: addr, DSN: dsn}
+	storageDir := os.Getenv("STORAGE_DIR")
+	if storageDir == "" {
+		storageDir = "./uploads"
+	}
+	return Config{Addr: addr, DSN: dsn, StorageDir: storageDir}
 }
