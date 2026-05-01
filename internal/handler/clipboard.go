@@ -36,7 +36,7 @@ func (h *ClipboardHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusCreated, c)
+	httputil.WriteJSON(w, http.StatusCreated, httputil.Response{Data: c})
 }
 
 func (h *ClipboardHandler) GetByID(w http.ResponseWriter, r *http.Request) {
