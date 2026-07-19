@@ -1,0 +1,124 @@
+package handler
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+
+	"nexus/internal/domain/catalog"
+	"nexus/pkg/httputil"
+)
+
+type CatalogHandler struct {
+	svc catalog.Service
+}
+
+func NewCatalogHandler(svc catalog.Service) *CatalogHandler {
+	return &CatalogHandler{svc: svc}
+}
+
+func (h *CatalogHandler) Create(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Name     string  `json:"name"`
+		ParentID *string `json:"parent_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		httputil.WriteError(w, http.StatusBadRequest, err)
+		return
+	}
+
+	c, err := h.svc.Create(r.Context(), &catalog.CreateDTO{
+		Name:     body.Name,
+		ParentID: parentIDParam(body.ParentID),
+	})
+	if err != nil {
+		catalogError(w, err)
+		return
+	}
+
+	httputil.WriteJSON(w, http.StatusCreated, httputil.Response{Data: c})
+}
+
+func (h *CatalogHandler) GetByID(w http.ResponseWriter, r *http.Request) {
+	id := catalog.CatalogID(chi.URLParam(r, "id"))
+
+	c, err := h.svc.GetByID(r.Context(), id)
+	if err != nil {
+		catalogError(w, err)
+		return
+	}
+
+	httputil.WriteJSON(w, http.StatusOK, c)
+}
+
+func (h *CatalogHandler) ListByParent(w http.ResponseWriter, r *http.Request) {
+	var parentID *catalog.CatalogID
+	if v := r.URL.Query().Get("parent_id"); v != "" {
+		id := catalog.CatalogID(v)
+		parentID = &id
+	}
+
+	catalogs, err := h.svc.ListByParent(r.Context(), parentID)
+	if err != nil {
+		catalogError(w, err)
+		return
+	}
+
+	httputil.WriteJSON(w, http.StatusOK, httputil.Response{Data: catalogs})
+}
+
+func (h *CatalogHandler) Update(w http.ResponseWriter, r *http.Request) {
+	id := catalog.CatalogID(chi.URLParam(r, "id"))
+
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		httputil.WriteError(w, http.StatusBadRequest, err)
+		return
+	}
+
+	c, err := h.svc.Update(r.Context(), id, &catalog.UpdateDTO{Name: body.Name})
+	if err != nil {
+		catalogError(w, err)
+		return
+	}
+
+	httputil.WriteJSON(w, http.StatusOK, c)
+}
+
+func (h *CatalogHandler) Delete(w http.ResponseWriter, r *http.Request) {
+	id := catalog.CatalogID(chi.URLParam(r, "id"))
+
+	if err := h.svc.Delete(r.Context(), id); err != nil {
+		catalogError(w, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func parentIDParam(v *string) *catalog.CatalogID {
+	if v == nil || *v == "" {
+		return nil
+	}
+	id := catalog.CatalogID(*v)
+	return &id
+}
+
+func catalogError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, catalog.ErrNotFound):
+		httputil.WriteError(w, http.StatusNotFound, err)
+	case errors.Is(err, catalog.ErrInvalidName), errors.Is(err, catalog.ErrCyclicParent):
+		httputil.WriteError(w, http.StatusBadRequest, err)
+	case errors.Is(err, catalog.ErrNameTaken):
+		httputil.WriteError(w, http.StatusConflict, err)
+	case errors.Is(err, catalog.ErrCatalogNotEmpty):
+		httputil.WriteError(w, http.StatusConflict, err)
+	default:
+		httputil.WriteError(w, http.StatusInternalServerError, err)
+	}
+}

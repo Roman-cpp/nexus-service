@@ -3,6 +3,8 @@ package fileshare
 import (
 	"io"
 	"time"
+
+	"nexus/internal/domain/catalog"
 )
 
 const MaxFileSize = 100 << 20 // 100 MB
@@ -12,6 +14,7 @@ type UploadDTO struct {
 	ContentType  string
 	Size         int64
 	Reader       io.Reader
+	CatalogID    *catalog.CatalogID
 	ExpiresAt    *time.Time
 	MaxDownloads *int
 }

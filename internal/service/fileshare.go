@@ -21,7 +21,7 @@ func (s *FileShareService) Upload(ctx context.Context, dto *fileshare.UploadDTO)
 		return nil, err
 	}
 
-	f := fileshare.NewFileShare(dto.FileName, dto.ContentType, dto.Size, "", dto.ExpiresAt, dto.MaxDownloads)
+	f := fileshare.NewFileShare(dto.FileName, dto.ContentType, dto.Size, "", dto.CatalogID, dto.ExpiresAt, dto.MaxDownloads)
 	f.StoragePath = string(f.ID)
 
 	if err := s.storage.Put(ctx, f.StoragePath, dto.Reader); err != nil {
@@ -71,8 +71,8 @@ func (s *FileShareService) GetByID(ctx context.Context, id fileshare.FileShareID
 	return s.repo.GetByID(ctx, id)
 }
 
-func (s *FileShareService) List(ctx context.Context, p pagination.Params) (*pagination.Result[*fileshare.FileShare], error) {
-	return s.repo.List(ctx, p)
+func (s *FileShareService) List(ctx context.Context, filter fileshare.Filter, p pagination.Params) (*pagination.Result[*fileshare.FileShare], error) {
+	return s.repo.List(ctx, filter, p)
 }
 
 func (s *FileShareService) Delete(ctx context.Context, id fileshare.FileShareID) error {

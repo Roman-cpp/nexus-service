@@ -36,7 +36,15 @@ func main() {
 	fileShareService := service.NewFileShareService(fileShareRepo, localStorage)
 	fileShareHandler := handler.NewFileShareHandler(fileShareService)
 
-	r := router.New(clipboardHandler, fileShareHandler)
+	bookmarkRepo := sqlite.NewBookmarkRepo(db)
+	bookmarkService := service.NewBookmarkService(bookmarkRepo)
+	bookmarkHandler := handler.NewBookmarkHandler(bookmarkService)
+
+	catalogRepo := sqlite.NewCatalogRepo(db)
+	catalogService := service.NewCatalogService(catalogRepo)
+	catalogHandler := handler.NewCatalogHandler(catalogService)
+
+	r := router.New(clipboardHandler, fileShareHandler, bookmarkHandler, catalogHandler)
 
 	srv := &http.Server{
 		Addr:         cfg.Addr,

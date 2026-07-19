@@ -4,25 +4,28 @@ import (
 	"crypto/rand"
 	"fmt"
 	"time"
+
+	"nexus/internal/domain/catalog"
 )
 
 type FileShareID string
 type Token string
 
 type FileShare struct {
-	ID           FileShareID `json:"id"`
-	FileName     string      `json:"file_name"`
-	Size         int64       `json:"size"`
-	ContentType  string      `json:"content_type"`
-	StoragePath  string      `json:"-"`
-	Token        Token       `json:"token"`
-	ExpiresAt    *time.Time  `json:"expires_at,omitempty"`
-	MaxDownloads *int        `json:"max_downloads,omitempty"`
-	Downloads    int         `json:"downloads"`
-	CreatedAt    time.Time   `json:"created_at"`
+	ID           FileShareID        `json:"id"`
+	FileName     string             `json:"file_name"`
+	Size         int64              `json:"size"`
+	ContentType  string             `json:"content_type"`
+	StoragePath  string             `json:"-"`
+	Token        Token              `json:"token"`
+	CatalogID    *catalog.CatalogID `json:"catalog_id,omitempty"`
+	ExpiresAt    *time.Time         `json:"expires_at,omitempty"`
+	MaxDownloads *int               `json:"max_downloads,omitempty"`
+	Downloads    int                `json:"downloads"`
+	CreatedAt    time.Time          `json:"created_at"`
 }
 
-func NewFileShare(fileName, contentType string, size int64, storagePath string, expiresAt *time.Time, maxDownloads *int) *FileShare {
+func NewFileShare(fileName, contentType string, size int64, storagePath string, catalogID *catalog.CatalogID, expiresAt *time.Time, maxDownloads *int) *FileShare {
 	return &FileShare{
 		ID:           newID(),
 		FileName:     fileName,
@@ -30,6 +33,7 @@ func NewFileShare(fileName, contentType string, size int64, storagePath string, 
 		ContentType:  contentType,
 		StoragePath:  storagePath,
 		Token:        newToken(),
+		CatalogID:    catalogID,
 		ExpiresAt:    expiresAt,
 		MaxDownloads: maxDownloads,
 		Downloads:    0,

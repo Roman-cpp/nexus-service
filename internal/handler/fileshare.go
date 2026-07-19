@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"nexus/internal/domain/catalog"
 	"nexus/internal/domain/fileshare"
 	"nexus/pkg/httputil"
 	"nexus/pkg/pagination"
@@ -41,6 +42,11 @@ func (h *FileShareHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		ContentType: header.Header.Get("Content-Type"),
 		Size:        header.Size,
 		Reader:      file,
+	}
+
+	if v := r.FormValue("catalog_id"); v != "" {
+		id := catalog.CatalogID(v)
+		dto.CatalogID = &id
 	}
 
 	if v := r.FormValue("expires_at"); v != "" {
@@ -105,7 +111,13 @@ func (h *FileShareHandler) List(w http.ResponseWriter, r *http.Request) {
 		Limit: intQuery(r, "limit", 20),
 	}
 
-	result, err := h.svc.List(r.Context(), params)
+	var filter fileshare.Filter
+	if v := r.URL.Query().Get("catalog_id"); v != "" {
+		id := catalog.CatalogID(v)
+		filter.CatalogID = &id
+	}
+
+	result, err := h.svc.List(r.Context(), filter, params)
 	if err != nil {
 		fileshareError(w, err)
 		return
