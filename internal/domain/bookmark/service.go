@@ -8,19 +8,19 @@ import (
 
 // Service интерфейс бизнес-логики менеджера закладок
 type Service interface {
-	Create(ctx context.Context, dto CreateDTO) (*Bookmark, error)
-	GetByID(ctx context.Context, id BookmarkID) (*Bookmark, error)
-	List(ctx context.Context, filter Filter, params pagination.Params) (*pagination.Result[*Bookmark], error)
-	Update(ctx context.Context, id BookmarkID, dto UpdateDTO) (*Bookmark, error)
-	Delete(ctx context.Context, id BookmarkID) error
+	Create(ctx context.Context, ownerID string, dto CreateDTO) (*Bookmark, error)
+	GetByID(ctx context.Context, ownerID string, id BookmarkID) (*Bookmark, error)
+	List(ctx context.Context, ownerID string, filter Filter, params pagination.Params) (*pagination.Result[*Bookmark], error)
+	Update(ctx context.Context, ownerID string, id BookmarkID, dto UpdateDTO) (*Bookmark, error)
+	Delete(ctx context.Context, ownerID string, id BookmarkID) error
 
-	CreateGroup(ctx context.Context, dto CreateGroupDTO) (*Group, error)
-	GetGroupByID(ctx context.Context, id GroupID) (*Group, error)
-	ListGroups(ctx context.Context) ([]*Group, error)
-	UpdateGroup(ctx context.Context, id GroupID, dto UpdateGroupDTO) (*Group, error)
-	DeleteGroup(ctx context.Context, id GroupID) error
+	CreateGroup(ctx context.Context, ownerID string, dto CreateGroupDTO) (*Group, error)
+	GetGroupByID(ctx context.Context, ownerID string, id GroupID) (*Group, error)
+	ListGroups(ctx context.Context, ownerID string) ([]*Group, error)
+	UpdateGroup(ctx context.Context, ownerID string, id GroupID, dto UpdateGroupDTO) (*Group, error)
+	DeleteGroup(ctx context.Context, ownerID string, id GroupID) error
 
-	CreateTag(ctx context.Context, dto CreateTagDTO) (*Tag, error)
-	ListTags(ctx context.Context) ([]*Tag, error)
-	DeleteTag(ctx context.Context, id TagID) error
+	CreateTag(ctx context.Context, ownerID string, dto CreateTagDTO) (*Tag, error)
+	ListTags(ctx context.Context, ownerID string) ([]*Tag, error)
+	DeleteTag(ctx context.Context, ownerID string, id TagID) error
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"nexus/internal/domain/clipboard"
+	ownermw "nexus/internal/middleware"
 	"nexus/pkg/httputil"
 	"nexus/pkg/pagination"
 )
@@ -30,7 +31,8 @@ func (h *ClipboardHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	c, err := h.svc.Create(r.Context(), clipboard.CreateDTO{Message: body.Message})
+	ownerID, _ := ownermw.OwnerID(r.Context())
+	c, err := h.svc.Create(r.Context(), ownerID, clipboard.CreateDTO{Message: body.Message})
 	if err != nil {
 		clipboardError(w, err)
 		return
@@ -41,8 +43,9 @@ func (h *ClipboardHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 func (h *ClipboardHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 	id := clipboard.ClipboardID(chi.URLParam(r, "id"))
+	ownerID, _ := ownermw.OwnerID(r.Context())
 
-	c, err := h.svc.GetByID(r.Context(), id)
+	c, err := h.svc.GetByID(r.Context(), ownerID, id)
 	if err != nil {
 		clipboardError(w, err)
 		return
@@ -57,7 +60,8 @@ func (h *ClipboardHandler) List(w http.ResponseWriter, r *http.Request) {
 		Limit: intQuery(r, "limit", 20),
 	}
 
-	result, err := h.svc.List(r.Context(), params)
+	ownerID, _ := ownermw.OwnerID(r.Context())
+	result, err := h.svc.List(r.Context(), ownerID, params)
 	if err != nil {
 		clipboardError(w, err)
 		return
@@ -85,7 +89,8 @@ func (h *ClipboardHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	c, err := h.svc.Update(r.Context(), id, clipboard.UpdateDTO{Message: body.Message})
+	ownerID, _ := ownermw.OwnerID(r.Context())
+	c, err := h.svc.Update(r.Context(), ownerID, id, clipboard.UpdateDTO{Message: body.Message})
 	if err != nil {
 		clipboardError(w, err)
 		return
@@ -96,8 +101,9 @@ func (h *ClipboardHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 func (h *ClipboardHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	id := clipboard.ClipboardID(chi.URLParam(r, "id"))
+	ownerID, _ := ownermw.OwnerID(r.Context())
 
-	if err := h.svc.Delete(r.Context(), id); err != nil {
+	if err := h.svc.Delete(r.Context(), ownerID, id); err != nil {
 		clipboardError(w, err)
 		return
 	}

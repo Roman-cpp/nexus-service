@@ -29,8 +29,8 @@ func (r *BookmarkRepo) CreateBookmark(ctx context.Context, b *bookmark.Bookmark)
 	defer tx.Rollback()
 
 	_, err = tx.ExecContext(ctx,
-		`INSERT INTO bookmarks (id, url, title, description, group_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		b.ID, b.URL, b.Title, b.Description, groupIDValue(b.GroupID), b.CreatedAt, b.UpdatedAt,
+		`INSERT INTO bookmarks (id, owner_id, url, title, description, group_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		b.ID, b.OwnerID, b.URL, b.Title, b.Description, groupIDValue(b.GroupID), b.CreatedAt, b.UpdatedAt,
 	)
 	if err != nil {
 		return err
@@ -41,12 +41,12 @@ func (r *BookmarkRepo) CreateBookmark(ctx context.Context, b *bookmark.Bookmark)
 	return tx.Commit()
 }
 
-func (r *BookmarkRepo) GetBookmarkByID(ctx context.Context, id bookmark.BookmarkID) (*bookmark.Bookmark, error) {
+func (r *BookmarkRepo) GetBookmarkByID(ctx context.Context, ownerID string, id bookmark.BookmarkID) (*bookmark.Bookmark, error) {
 	b := &bookmark.Bookmark{}
 	var groupID sql.NullString
 	err := r.db.QueryRowContext(ctx,
-		`SELECT id, url, title, description, group_id, created_at, updated_at FROM bookmarks WHERE id = ?`, id,
-	).Scan(&b.ID, &b.URL, &b.Title, &b.Description, &groupID, &b.CreatedAt, &b.UpdatedAt)
+		`SELECT id, owner_id, url, title, description, group_id, created_at, updated_at FROM bookmarks WHERE id = ? AND owner_id = ?`, id, ownerID,
+	).Scan(&b.ID, &b.OwnerID, &b.URL, &b.Title, &b.Description, &groupID, &b.CreatedAt, &b.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, bookmark.ErrNotFound
 	}
@@ -61,7 +61,7 @@ func (r *BookmarkRepo) GetBookmarkByID(ctx context.Context, id bookmark.Bookmark
 	return b, nil
 }
 
-func (r *BookmarkRepo) ListBookmarks(ctx context.Context, filter bookmark.Filter, params pagination.Params) (*pagination.Result[*bookmark.Bookmark], error) {
+func (r *BookmarkRepo) ListBookmarks(ctx context.Context, ownerID string, filter bookmark.Filter, params pagination.Params) (*pagination.Result[*bookmark.Bookmark], error) {
 	if params.Limit <= 0 {
 		params.Limit = 20
 	}
@@ -70,9 +70,9 @@ func (r *BookmarkRepo) ListBookmarks(ctx context.Context, filter bookmark.Filter
 	}
 	offset := (params.Page - 1) * params.Limit
 
-	var join, where string
-	var args []any
-	var conds []string
+	join := ""
+	conds := []string{"b.owner_id = ?"}
+	args := []any{ownerID}
 	if filter.GroupID != "" {
 		conds = append(conds, "b.group_id = ?")
 		args = append(args, filter.GroupID)
@@ -82,9 +82,7 @@ func (r *BookmarkRepo) ListBookmarks(ctx context.Context, filter bookmark.Filter
 		conds = append(conds, "t.name = ?")
 		args = append(args, filter.Tag)
 	}
-	if len(conds) > 0 {
-		where = " WHERE " + strings.Join(conds, " AND ")
-	}
+	where := " WHERE " + strings.Join(conds, " AND ")
 
 	var total int
 	if err := r.db.QueryRowContext(ctx,
@@ -94,7 +92,7 @@ func (r *BookmarkRepo) ListBookmarks(ctx context.Context, filter bookmark.Filter
 	}
 
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT DISTINCT b.id, b.url, b.title, b.description, b.group_id, b.created_at, b.updated_at
+		`SELECT DISTINCT b.id, b.owner_id, b.url, b.title, b.description, b.group_id, b.created_at, b.updated_at
 		 FROM bookmarks b`+join+where+` ORDER BY b.created_at DESC LIMIT ? OFFSET ?`,
 		append(args, params.Limit, offset)...,
 	)
@@ -107,7 +105,7 @@ func (r *BookmarkRepo) ListBookmarks(ctx context.Context, filter bookmark.Filter
 	for rows.Next() {
 		b := &bookmark.Bookmark{}
 		var groupID sql.NullString
-		if err := rows.Scan(&b.ID, &b.URL, &b.Title, &b.Description, &groupID, &b.CreatedAt, &b.UpdatedAt); err != nil {
+		if err := rows.Scan(&b.ID, &b.OwnerID, &b.URL, &b.Title, &b.Description, &groupID, &b.CreatedAt, &b.UpdatedAt); err != nil {
 			return nil, err
 		}
 		setGroupID(b, groupID)
@@ -143,8 +141,8 @@ func (r *BookmarkRepo) UpdateBookmark(ctx context.Context, b *bookmark.Bookmark)
 	defer tx.Rollback()
 
 	res, err := tx.ExecContext(ctx,
-		`UPDATE bookmarks SET url = ?, title = ?, description = ?, group_id = ?, updated_at = ? WHERE id = ?`,
-		b.URL, b.Title, b.Description, groupIDValue(b.GroupID), b.UpdatedAt, b.ID,
+		`UPDATE bookmarks SET url = ?, title = ?, description = ?, group_id = ?, updated_at = ? WHERE id = ? AND owner_id = ?`,
+		b.URL, b.Title, b.Description, groupIDValue(b.GroupID), b.UpdatedAt, b.ID, b.OwnerID,
 	)
 	if err != nil {
 		return err
@@ -166,7 +164,7 @@ func (r *BookmarkRepo) UpdateBookmark(ctx context.Context, b *bookmark.Bookmark)
 	return tx.Commit()
 }
 
-func (r *BookmarkRepo) DeleteBookmark(ctx context.Context, id bookmark.BookmarkID) error {
+func (r *BookmarkRepo) DeleteBookmark(ctx context.Context, ownerID string, id bookmark.BookmarkID) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -176,7 +174,7 @@ func (r *BookmarkRepo) DeleteBookmark(ctx context.Context, id bookmark.BookmarkI
 	if _, err := tx.ExecContext(ctx, `DELETE FROM bookmark_tag_links WHERE bookmark_id = ?`, id); err != nil {
 		return err
 	}
-	res, err := tx.ExecContext(ctx, `DELETE FROM bookmarks WHERE id = ?`, id)
+	res, err := tx.ExecContext(ctx, `DELETE FROM bookmarks WHERE id = ? AND owner_id = ?`, id, ownerID)
 	if err != nil {
 		return err
 	}
@@ -192,8 +190,8 @@ func (r *BookmarkRepo) DeleteBookmark(ctx context.Context, id bookmark.BookmarkI
 
 func (r *BookmarkRepo) CreateGroup(ctx context.Context, g *bookmark.Group) error {
 	_, err := r.db.ExecContext(ctx,
-		`INSERT INTO bookmark_groups (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)`,
-		g.ID, g.Name, g.CreatedAt, g.UpdatedAt,
+		`INSERT INTO bookmark_groups (id, owner_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
+		g.ID, g.OwnerID, g.Name, g.CreatedAt, g.UpdatedAt,
 	)
 	if isUniqueViolation(err) {
 		return bookmark.ErrNameTaken
@@ -201,20 +199,20 @@ func (r *BookmarkRepo) CreateGroup(ctx context.Context, g *bookmark.Group) error
 	return err
 }
 
-func (r *BookmarkRepo) GetGroupByID(ctx context.Context, id bookmark.GroupID) (*bookmark.Group, error) {
+func (r *BookmarkRepo) GetGroupByID(ctx context.Context, ownerID string, id bookmark.GroupID) (*bookmark.Group, error) {
 	g := &bookmark.Group{}
 	err := r.db.QueryRowContext(ctx,
-		`SELECT id, name, created_at, updated_at FROM bookmark_groups WHERE id = ?`, id,
-	).Scan(&g.ID, &g.Name, &g.CreatedAt, &g.UpdatedAt)
+		`SELECT id, owner_id, name, created_at, updated_at FROM bookmark_groups WHERE id = ? AND owner_id = ?`, id, ownerID,
+	).Scan(&g.ID, &g.OwnerID, &g.Name, &g.CreatedAt, &g.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, bookmark.ErrGroupNotFound
 	}
 	return g, err
 }
 
-func (r *BookmarkRepo) ListGroups(ctx context.Context) ([]*bookmark.Group, error) {
+func (r *BookmarkRepo) ListGroups(ctx context.Context, ownerID string) ([]*bookmark.Group, error) {
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT id, name, created_at, updated_at FROM bookmark_groups ORDER BY name`,
+		`SELECT id, owner_id, name, created_at, updated_at FROM bookmark_groups WHERE owner_id = ? ORDER BY name`, ownerID,
 	)
 	if err != nil {
 		return nil, err
@@ -224,7 +222,7 @@ func (r *BookmarkRepo) ListGroups(ctx context.Context) ([]*bookmark.Group, error
 	groups := []*bookmark.Group{}
 	for rows.Next() {
 		g := &bookmark.Group{}
-		if err := rows.Scan(&g.ID, &g.Name, &g.CreatedAt, &g.UpdatedAt); err != nil {
+		if err := rows.Scan(&g.ID, &g.OwnerID, &g.Name, &g.CreatedAt, &g.UpdatedAt); err != nil {
 			return nil, err
 		}
 		groups = append(groups, g)
@@ -234,8 +232,8 @@ func (r *BookmarkRepo) ListGroups(ctx context.Context) ([]*bookmark.Group, error
 
 func (r *BookmarkRepo) UpdateGroup(ctx context.Context, g *bookmark.Group) error {
 	res, err := r.db.ExecContext(ctx,
-		`UPDATE bookmark_groups SET name = ?, updated_at = ? WHERE id = ?`,
-		g.Name, g.UpdatedAt, g.ID,
+		`UPDATE bookmark_groups SET name = ?, updated_at = ? WHERE id = ? AND owner_id = ?`,
+		g.Name, g.UpdatedAt, g.ID, g.OwnerID,
 	)
 	if isUniqueViolation(err) {
 		return bookmark.ErrNameTaken
@@ -253,17 +251,17 @@ func (r *BookmarkRepo) UpdateGroup(ctx context.Context, g *bookmark.Group) error
 	return nil
 }
 
-func (r *BookmarkRepo) DeleteGroup(ctx context.Context, id bookmark.GroupID) error {
+func (r *BookmarkRepo) DeleteGroup(ctx context.Context, ownerID string, id bookmark.GroupID) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 
-	if _, err := tx.ExecContext(ctx, `UPDATE bookmarks SET group_id = NULL WHERE group_id = ?`, id); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE bookmarks SET group_id = NULL WHERE group_id = ? AND owner_id = ?`, id, ownerID); err != nil {
 		return err
 	}
-	res, err := tx.ExecContext(ctx, `DELETE FROM bookmark_groups WHERE id = ?`, id)
+	res, err := tx.ExecContext(ctx, `DELETE FROM bookmark_groups WHERE id = ? AND owner_id = ?`, id, ownerID)
 	if err != nil {
 		return err
 	}
@@ -279,8 +277,8 @@ func (r *BookmarkRepo) DeleteGroup(ctx context.Context, id bookmark.GroupID) err
 
 func (r *BookmarkRepo) CreateTag(ctx context.Context, t *bookmark.Tag) error {
 	_, err := r.db.ExecContext(ctx,
-		`INSERT INTO bookmark_tags (id, name, created_at) VALUES (?, ?, ?)`,
-		t.ID, t.Name, t.CreatedAt,
+		`INSERT INTO bookmark_tags (id, owner_id, name, created_at) VALUES (?, ?, ?, ?)`,
+		t.ID, t.OwnerID, t.Name, t.CreatedAt,
 	)
 	if isUniqueViolation(err) {
 		return bookmark.ErrNameTaken
@@ -288,20 +286,20 @@ func (r *BookmarkRepo) CreateTag(ctx context.Context, t *bookmark.Tag) error {
 	return err
 }
 
-func (r *BookmarkRepo) GetTagByName(ctx context.Context, name string) (*bookmark.Tag, error) {
+func (r *BookmarkRepo) GetTagByName(ctx context.Context, ownerID string, name string) (*bookmark.Tag, error) {
 	t := &bookmark.Tag{}
 	err := r.db.QueryRowContext(ctx,
-		`SELECT id, name, created_at FROM bookmark_tags WHERE name = ?`, name,
-	).Scan(&t.ID, &t.Name, &t.CreatedAt)
+		`SELECT id, owner_id, name, created_at FROM bookmark_tags WHERE name = ? AND owner_id = ?`, name, ownerID,
+	).Scan(&t.ID, &t.OwnerID, &t.Name, &t.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, bookmark.ErrTagNotFound
 	}
 	return t, err
 }
 
-func (r *BookmarkRepo) ListTags(ctx context.Context) ([]*bookmark.Tag, error) {
+func (r *BookmarkRepo) ListTags(ctx context.Context, ownerID string) ([]*bookmark.Tag, error) {
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT id, name, created_at FROM bookmark_tags ORDER BY name`,
+		`SELECT id, owner_id, name, created_at FROM bookmark_tags WHERE owner_id = ? ORDER BY name`, ownerID,
 	)
 	if err != nil {
 		return nil, err
@@ -311,7 +309,7 @@ func (r *BookmarkRepo) ListTags(ctx context.Context) ([]*bookmark.Tag, error) {
 	tags := []*bookmark.Tag{}
 	for rows.Next() {
 		t := &bookmark.Tag{}
-		if err := rows.Scan(&t.ID, &t.Name, &t.CreatedAt); err != nil {
+		if err := rows.Scan(&t.ID, &t.OwnerID, &t.Name, &t.CreatedAt); err != nil {
 			return nil, err
 		}
 		tags = append(tags, t)
@@ -319,7 +317,7 @@ func (r *BookmarkRepo) ListTags(ctx context.Context) ([]*bookmark.Tag, error) {
 	return tags, rows.Err()
 }
 
-func (r *BookmarkRepo) DeleteTag(ctx context.Context, id bookmark.TagID) error {
+func (r *BookmarkRepo) DeleteTag(ctx context.Context, ownerID string, id bookmark.TagID) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -329,7 +327,7 @@ func (r *BookmarkRepo) DeleteTag(ctx context.Context, id bookmark.TagID) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM bookmark_tag_links WHERE tag_id = ?`, id); err != nil {
 		return err
 	}
-	res, err := tx.ExecContext(ctx, `DELETE FROM bookmark_tags WHERE id = ?`, id)
+	res, err := tx.ExecContext(ctx, `DELETE FROM bookmark_tags WHERE id = ? AND owner_id = ?`, id, ownerID)
 	if err != nil {
 		return err
 	}
@@ -358,7 +356,7 @@ func (r *BookmarkRepo) loadTags(ctx context.Context, items []*bookmark.Bookmark)
 
 	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(items)), ",")
 	rows, err := r.db.QueryContext(ctx, fmt.Sprintf(
-		`SELECT l.bookmark_id, t.id, t.name, t.created_at
+		`SELECT l.bookmark_id, t.id, t.owner_id, t.name, t.created_at
 		 FROM bookmark_tag_links l
 		 JOIN bookmark_tags t ON t.id = l.tag_id
 		 WHERE l.bookmark_id IN (%s)
@@ -372,7 +370,7 @@ func (r *BookmarkRepo) loadTags(ctx context.Context, items []*bookmark.Bookmark)
 	for rows.Next() {
 		var bookmarkID bookmark.BookmarkID
 		t := &bookmark.Tag{}
-		if err := rows.Scan(&bookmarkID, &t.ID, &t.Name, &t.CreatedAt); err != nil {
+		if err := rows.Scan(&bookmarkID, &t.ID, &t.OwnerID, &t.Name, &t.CreatedAt); err != nil {
 			return err
 		}
 		if b, ok := byID[bookmarkID]; ok {

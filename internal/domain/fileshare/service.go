@@ -7,9 +7,9 @@ import (
 )
 
 type Service interface {
-	Upload(ctx context.Context, dto *UploadDTO) (*FileShare, error)
+	Upload(ctx context.Context, ownerID string, dto *UploadDTO) (*FileShare, error)
 	Download(ctx context.Context, token Token) (*DownloadResult, error)
-	GetByID(ctx context.Context, id FileShareID) (*FileShare, error)
-	List(ctx context.Context, filter Filter, p pagination.Params) (*pagination.Result[*FileShare], error)
-	Delete(ctx context.Context, id FileShareID) error
+	GetByID(ctx context.Context, ownerID string, id FileShareID) (*FileShare, error)
+	List(ctx context.Context, ownerID string, filter Filter, p pagination.Params) (*pagination.Result[*FileShare], error)
+	Delete(ctx context.Context, ownerID string, id FileShareID) error
 }

@@ -13,6 +13,7 @@ type Token string
 
 type FileShare struct {
 	ID           FileShareID        `json:"id"`
+	OwnerID      string             `json:"owner_id"`
 	FileName     string             `json:"file_name"`
 	Size         int64              `json:"size"`
 	ContentType  string             `json:"content_type"`
@@ -25,9 +26,10 @@ type FileShare struct {
 	CreatedAt    time.Time          `json:"created_at"`
 }
 
-func NewFileShare(fileName, contentType string, size int64, storagePath string, catalogID *catalog.CatalogID, expiresAt *time.Time, maxDownloads *int) *FileShare {
+func NewFileShare(ownerID, fileName, contentType string, size int64, storagePath string, catalogID *catalog.CatalogID, expiresAt *time.Time, maxDownloads *int) *FileShare {
 	return &FileShare{
 		ID:           newID(),
+		OwnerID:      ownerID,
 		FileName:     fileName,
 		Size:         size,
 		ContentType:  contentType,

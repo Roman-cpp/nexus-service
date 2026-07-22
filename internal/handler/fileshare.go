@@ -12,6 +12,7 @@ import (
 
 	"nexus/internal/domain/catalog"
 	"nexus/internal/domain/fileshare"
+	ownermw "nexus/internal/middleware"
 	"nexus/pkg/httputil"
 	"nexus/pkg/pagination"
 )
@@ -67,7 +68,8 @@ func (h *FileShareHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		dto.MaxDownloads = &n
 	}
 
-	f, err := h.svc.Upload(r.Context(), dto)
+	ownerID, _ := ownermw.OwnerID(r.Context())
+	f, err := h.svc.Upload(r.Context(), ownerID, dto)
 	if err != nil {
 		fileshareError(w, err)
 		return
@@ -95,8 +97,9 @@ func (h *FileShareHandler) Download(w http.ResponseWriter, r *http.Request) {
 
 func (h *FileShareHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 	id := fileshare.FileShareID(chi.URLParam(r, "id"))
+	ownerID, _ := ownermw.OwnerID(r.Context())
 
-	f, err := h.svc.GetByID(r.Context(), id)
+	f, err := h.svc.GetByID(r.Context(), ownerID, id)
 	if err != nil {
 		fileshareError(w, err)
 		return
@@ -117,7 +120,8 @@ func (h *FileShareHandler) List(w http.ResponseWriter, r *http.Request) {
 		filter.CatalogID = &id
 	}
 
-	result, err := h.svc.List(r.Context(), filter, params)
+	ownerID, _ := ownermw.OwnerID(r.Context())
+	result, err := h.svc.List(r.Context(), ownerID, filter, params)
 	if err != nil {
 		fileshareError(w, err)
 		return
@@ -136,8 +140,9 @@ func (h *FileShareHandler) List(w http.ResponseWriter, r *http.Request) {
 
 func (h *FileShareHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	id := fileshare.FileShareID(chi.URLParam(r, "id"))
+	ownerID, _ := ownermw.OwnerID(r.Context())
 
-	if err := h.svc.Delete(r.Context(), id); err != nil {
+	if err := h.svc.Delete(r.Context(), ownerID, id); err != nil {
 		fileshareError(w, err)
 		return
 	}

@@ -32,17 +32,17 @@ func main() {
 	clipboardService := service.NewClipboardService(clipboardRepo)
 	clipboardHandler := handler.NewClipboardHandler(clipboardService)
 
+	catalogRepo := sqlite.NewCatalogRepo(db)
+	catalogService := service.NewCatalogService(catalogRepo)
+	catalogHandler := handler.NewCatalogHandler(catalogService)
+
 	fileShareRepo := sqlite.NewFileShareRepo(db)
-	fileShareService := service.NewFileShareService(fileShareRepo, localStorage)
+	fileShareService := service.NewFileShareService(fileShareRepo, localStorage, catalogRepo)
 	fileShareHandler := handler.NewFileShareHandler(fileShareService)
 
 	bookmarkRepo := sqlite.NewBookmarkRepo(db)
 	bookmarkService := service.NewBookmarkService(bookmarkRepo)
 	bookmarkHandler := handler.NewBookmarkHandler(bookmarkService)
-
-	catalogRepo := sqlite.NewCatalogRepo(db)
-	catalogService := service.NewCatalogService(catalogRepo)
-	catalogHandler := handler.NewCatalogHandler(catalogService)
 
 	r := router.New(clipboardHandler, fileShareHandler, bookmarkHandler, catalogHandler)
 

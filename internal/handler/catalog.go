@@ -8,6 +8,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"nexus/internal/domain/catalog"
+	ownermw "nexus/internal/middleware"
 	"nexus/pkg/httputil"
 )
 
@@ -29,7 +30,8 @@ func (h *CatalogHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	c, err := h.svc.Create(r.Context(), &catalog.CreateDTO{
+	ownerID, _ := ownermw.OwnerID(r.Context())
+	c, err := h.svc.Create(r.Context(), ownerID, &catalog.CreateDTO{
 		Name:     body.Name,
 		ParentID: parentIDParam(body.ParentID),
 	})
@@ -43,8 +45,9 @@ func (h *CatalogHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 func (h *CatalogHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 	id := catalog.CatalogID(chi.URLParam(r, "id"))
+	ownerID, _ := ownermw.OwnerID(r.Context())
 
-	c, err := h.svc.GetByID(r.Context(), id)
+	c, err := h.svc.GetByID(r.Context(), ownerID, id)
 	if err != nil {
 		catalogError(w, err)
 		return
@@ -60,7 +63,8 @@ func (h *CatalogHandler) ListByParent(w http.ResponseWriter, r *http.Request) {
 		parentID = &id
 	}
 
-	catalogs, err := h.svc.ListByParent(r.Context(), parentID)
+	ownerID, _ := ownermw.OwnerID(r.Context())
+	catalogs, err := h.svc.ListByParent(r.Context(), ownerID, parentID)
 	if err != nil {
 		catalogError(w, err)
 		return
@@ -80,7 +84,8 @@ func (h *CatalogHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	c, err := h.svc.Update(r.Context(), id, &catalog.UpdateDTO{Name: body.Name})
+	ownerID, _ := ownermw.OwnerID(r.Context())
+	c, err := h.svc.Update(r.Context(), ownerID, id, &catalog.UpdateDTO{Name: body.Name})
 	if err != nil {
 		catalogError(w, err)
 		return
@@ -91,8 +96,9 @@ func (h *CatalogHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 func (h *CatalogHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	id := catalog.CatalogID(chi.URLParam(r, "id"))
+	ownerID, _ := ownermw.OwnerID(r.Context())
 
-	if err := h.svc.Delete(r.Context(), id); err != nil {
+	if err := h.svc.Delete(r.Context(), ownerID, id); err != nil {
 		catalogError(w, err)
 		return
 	}

@@ -12,6 +12,7 @@ type CatalogID string
 // Catalog представляет каталог (папку) файлового хранилища
 type Catalog struct {
 	ID        CatalogID  `json:"id"`
+	OwnerID   string     `json:"owner_id"`
 	Name      string     `json:"name"`
 	ParentID  *CatalogID `json:"parent_id,omitempty"`
 	CreatedAt time.Time  `json:"created_at"`
@@ -19,9 +20,10 @@ type Catalog struct {
 }
 
 // NewCatalog создает новый каталог
-func NewCatalog(name string, parentID *CatalogID) *Catalog {
+func NewCatalog(ownerID, name string, parentID *CatalogID) *Catalog {
 	return &Catalog{
 		ID:        CatalogID(newID()),
+		OwnerID:   ownerID,
 		Name:      name,
 		ParentID:  parentID,
 		CreatedAt: time.Now(),

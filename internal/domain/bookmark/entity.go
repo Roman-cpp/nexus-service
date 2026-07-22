@@ -18,6 +18,7 @@ type TagID string
 // Bookmark представляет закладку (агрегат)
 type Bookmark struct {
 	ID          BookmarkID `json:"id"`
+	OwnerID     string     `json:"owner_id"`
 	URL         string     `json:"url"`
 	Title       string     `json:"title"`
 	Description string     `json:"description"`
@@ -30,6 +31,7 @@ type Bookmark struct {
 // Group представляет группу закладок
 type Group struct {
 	ID        GroupID   `json:"id"`
+	OwnerID   string    `json:"owner_id"`
 	Name      string    `json:"name"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -38,17 +40,19 @@ type Group struct {
 // Tag представляет тег закладки
 type Tag struct {
 	ID        TagID     `json:"id"`
+	OwnerID   string    `json:"owner_id"`
 	Name      string    `json:"name"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
 // NewBookmark создает новую закладку
-func NewBookmark(url, title, description string, groupID *GroupID, tags []*Tag) *Bookmark {
+func NewBookmark(ownerID, url, title, description string, groupID *GroupID, tags []*Tag) *Bookmark {
 	if tags == nil {
 		tags = []*Tag{}
 	}
 	return &Bookmark{
 		ID:          BookmarkID(newID()),
+		OwnerID:     ownerID,
 		URL:         url,
 		Title:       title,
 		Description: description,
@@ -60,9 +64,10 @@ func NewBookmark(url, title, description string, groupID *GroupID, tags []*Tag) 
 }
 
 // NewGroup создает новую группу закладок
-func NewGroup(name string) *Group {
+func NewGroup(ownerID, name string) *Group {
 	return &Group{
 		ID:        GroupID(newID()),
+		OwnerID:   ownerID,
 		Name:      name,
 		CreatedAt: time.Now(),
 		UpdatedAt: time.Now(),
@@ -70,9 +75,10 @@ func NewGroup(name string) *Group {
 }
 
 // NewTag создает новый тег
-func NewTag(name string) *Tag {
+func NewTag(ownerID, name string) *Tag {
 	return &Tag{
 		ID:        TagID(newID()),
+		OwnerID:   ownerID,
 		Name:      name,
 		CreatedAt: time.Now(),
 	}

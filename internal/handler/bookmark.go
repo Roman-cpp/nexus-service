@@ -8,6 +8,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"nexus/internal/domain/bookmark"
+	ownermw "nexus/internal/middleware"
 	"nexus/pkg/httputil"
 	"nexus/pkg/pagination"
 )
@@ -43,7 +44,8 @@ func (h *BookmarkHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	b, err := h.svc.Create(r.Context(), bookmark.CreateDTO{
+	ownerID, _ := ownermw.OwnerID(r.Context())
+	b, err := h.svc.Create(r.Context(), ownerID, bookmark.CreateDTO{
 		URL:         body.URL,
 		Title:       body.Title,
 		Description: body.Description,
@@ -60,8 +62,9 @@ func (h *BookmarkHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 func (h *BookmarkHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 	id := bookmark.BookmarkID(chi.URLParam(r, "id"))
+	ownerID, _ := ownermw.OwnerID(r.Context())
 
-	b, err := h.svc.GetByID(r.Context(), id)
+	b, err := h.svc.GetByID(r.Context(), ownerID, id)
 	if err != nil {
 		bookmarkError(w, err)
 		return
@@ -80,7 +83,8 @@ func (h *BookmarkHandler) List(w http.ResponseWriter, r *http.Request) {
 		Limit: intQuery(r, "limit", 20),
 	}
 
-	result, err := h.svc.List(r.Context(), filter, params)
+	ownerID, _ := ownermw.OwnerID(r.Context())
+	result, err := h.svc.List(r.Context(), ownerID, filter, params)
 	if err != nil {
 		bookmarkError(w, err)
 		return
@@ -106,7 +110,8 @@ func (h *BookmarkHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	b, err := h.svc.Update(r.Context(), id, bookmark.UpdateDTO{
+	ownerID, _ := ownermw.OwnerID(r.Context())
+	b, err := h.svc.Update(r.Context(), ownerID, id, bookmark.UpdateDTO{
 		URL:         body.URL,
 		Title:       body.Title,
 		Description: body.Description,
@@ -123,8 +128,9 @@ func (h *BookmarkHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 func (h *BookmarkHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	id := bookmark.BookmarkID(chi.URLParam(r, "id"))
+	ownerID, _ := ownermw.OwnerID(r.Context())
 
-	if err := h.svc.Delete(r.Context(), id); err != nil {
+	if err := h.svc.Delete(r.Context(), ownerID, id); err != nil {
 		bookmarkError(w, err)
 		return
 	}
@@ -141,7 +147,8 @@ func (h *BookmarkHandler) CreateGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	g, err := h.svc.CreateGroup(r.Context(), bookmark.CreateGroupDTO{Name: body.Name})
+	ownerID, _ := ownermw.OwnerID(r.Context())
+	g, err := h.svc.CreateGroup(r.Context(), ownerID, bookmark.CreateGroupDTO{Name: body.Name})
 	if err != nil {
 		bookmarkError(w, err)
 		return
@@ -152,8 +159,9 @@ func (h *BookmarkHandler) CreateGroup(w http.ResponseWriter, r *http.Request) {
 
 func (h *BookmarkHandler) GetGroupByID(w http.ResponseWriter, r *http.Request) {
 	id := bookmark.GroupID(chi.URLParam(r, "id"))
+	ownerID, _ := ownermw.OwnerID(r.Context())
 
-	g, err := h.svc.GetGroupByID(r.Context(), id)
+	g, err := h.svc.GetGroupByID(r.Context(), ownerID, id)
 	if err != nil {
 		bookmarkError(w, err)
 		return
@@ -163,7 +171,8 @@ func (h *BookmarkHandler) GetGroupByID(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *BookmarkHandler) ListGroups(w http.ResponseWriter, r *http.Request) {
-	groups, err := h.svc.ListGroups(r.Context())
+	ownerID, _ := ownermw.OwnerID(r.Context())
+	groups, err := h.svc.ListGroups(r.Context(), ownerID)
 	if err != nil {
 		bookmarkError(w, err)
 		return
@@ -183,7 +192,8 @@ func (h *BookmarkHandler) UpdateGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	g, err := h.svc.UpdateGroup(r.Context(), id, bookmark.UpdateGroupDTO{Name: body.Name})
+	ownerID, _ := ownermw.OwnerID(r.Context())
+	g, err := h.svc.UpdateGroup(r.Context(), ownerID, id, bookmark.UpdateGroupDTO{Name: body.Name})
 	if err != nil {
 		bookmarkError(w, err)
 		return
@@ -194,8 +204,9 @@ func (h *BookmarkHandler) UpdateGroup(w http.ResponseWriter, r *http.Request) {
 
 func (h *BookmarkHandler) DeleteGroup(w http.ResponseWriter, r *http.Request) {
 	id := bookmark.GroupID(chi.URLParam(r, "id"))
+	ownerID, _ := ownermw.OwnerID(r.Context())
 
-	if err := h.svc.DeleteGroup(r.Context(), id); err != nil {
+	if err := h.svc.DeleteGroup(r.Context(), ownerID, id); err != nil {
 		bookmarkError(w, err)
 		return
 	}
@@ -212,7 +223,8 @@ func (h *BookmarkHandler) CreateTag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	t, err := h.svc.CreateTag(r.Context(), bookmark.CreateTagDTO{Name: body.Name})
+	ownerID, _ := ownermw.OwnerID(r.Context())
+	t, err := h.svc.CreateTag(r.Context(), ownerID, bookmark.CreateTagDTO{Name: body.Name})
 	if err != nil {
 		bookmarkError(w, err)
 		return
@@ -222,7 +234,8 @@ func (h *BookmarkHandler) CreateTag(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *BookmarkHandler) ListTags(w http.ResponseWriter, r *http.Request) {
-	tags, err := h.svc.ListTags(r.Context())
+	ownerID, _ := ownermw.OwnerID(r.Context())
+	tags, err := h.svc.ListTags(r.Context(), ownerID)
 	if err != nil {
 		bookmarkError(w, err)
 		return
@@ -233,8 +246,9 @@ func (h *BookmarkHandler) ListTags(w http.ResponseWriter, r *http.Request) {
 
 func (h *BookmarkHandler) DeleteTag(w http.ResponseWriter, r *http.Request) {
 	id := bookmark.TagID(chi.URLParam(r, "id"))
+	ownerID, _ := ownermw.OwnerID(r.Context())
 
-	if err := h.svc.DeleteTag(r.Context(), id); err != nil {
+	if err := h.svc.DeleteTag(r.Context(), ownerID, id); err != nil {
 		bookmarkError(w, err)
 		return
 	}

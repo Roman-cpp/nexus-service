@@ -18,18 +18,18 @@ func NewCatalogRepo(db *sql.DB) *CatalogRepo {
 
 func (r *CatalogRepo) Create(ctx context.Context, c *catalog.Catalog) error {
 	_, err := r.db.ExecContext(ctx,
-		`INSERT INTO catalogs (id, name, parent_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
-		c.ID, c.Name, parentIDValue(c.ParentID), c.CreatedAt, c.UpdatedAt,
+		`INSERT INTO catalogs (id, owner_id, name, parent_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		c.ID, c.OwnerID, c.Name, parentIDValue(c.ParentID), c.CreatedAt, c.UpdatedAt,
 	)
 	return err
 }
 
-func (r *CatalogRepo) GetByID(ctx context.Context, id catalog.CatalogID) (*catalog.Catalog, error) {
+func (r *CatalogRepo) GetByID(ctx context.Context, ownerID string, id catalog.CatalogID) (*catalog.Catalog, error) {
 	c := &catalog.Catalog{}
 	var parentID sql.NullString
 	err := r.db.QueryRowContext(ctx,
-		`SELECT id, name, parent_id, created_at, updated_at FROM catalogs WHERE id = ?`, id,
-	).Scan(&c.ID, &c.Name, &parentID, &c.CreatedAt, &c.UpdatedAt)
+		`SELECT id, owner_id, name, parent_id, created_at, updated_at FROM catalogs WHERE id = ? AND owner_id = ?`, id, ownerID,
+	).Scan(&c.ID, &c.OwnerID, &c.Name, &parentID, &c.CreatedAt, &c.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, catalog.ErrNotFound
 	}
@@ -40,16 +40,16 @@ func (r *CatalogRepo) GetByID(ctx context.Context, id catalog.CatalogID) (*catal
 	return c, nil
 }
 
-func (r *CatalogRepo) ListByParent(ctx context.Context, parentID *catalog.CatalogID) ([]*catalog.Catalog, error) {
+func (r *CatalogRepo) ListByParent(ctx context.Context, ownerID string, parentID *catalog.CatalogID) ([]*catalog.Catalog, error) {
 	var rows *sql.Rows
 	var err error
 	if parentID == nil {
 		rows, err = r.db.QueryContext(ctx,
-			`SELECT id, name, parent_id, created_at, updated_at FROM catalogs WHERE parent_id IS NULL ORDER BY name`,
+			`SELECT id, owner_id, name, parent_id, created_at, updated_at FROM catalogs WHERE owner_id = ? AND parent_id IS NULL ORDER BY name`, ownerID,
 		)
 	} else {
 		rows, err = r.db.QueryContext(ctx,
-			`SELECT id, name, parent_id, created_at, updated_at FROM catalogs WHERE parent_id = ? ORDER BY name`, *parentID,
+			`SELECT id, owner_id, name, parent_id, created_at, updated_at FROM catalogs WHERE owner_id = ? AND parent_id = ? ORDER BY name`, ownerID, *parentID,
 		)
 	}
 	if err != nil {
@@ -61,7 +61,7 @@ func (r *CatalogRepo) ListByParent(ctx context.Context, parentID *catalog.Catalo
 	for rows.Next() {
 		c := &catalog.Catalog{}
 		var pID sql.NullString
-		if err := rows.Scan(&c.ID, &c.Name, &pID, &c.CreatedAt, &c.UpdatedAt); err != nil {
+		if err := rows.Scan(&c.ID, &c.OwnerID, &c.Name, &pID, &c.CreatedAt, &c.UpdatedAt); err != nil {
 			return nil, err
 		}
 		setParentID(c, pID)
@@ -81,8 +81,8 @@ func (r *CatalogRepo) HasChildren(ctx context.Context, id catalog.CatalogID) (bo
 
 func (r *CatalogRepo) Update(ctx context.Context, c *catalog.Catalog) error {
 	res, err := r.db.ExecContext(ctx,
-		`UPDATE catalogs SET name = ?, updated_at = ? WHERE id = ?`,
-		c.Name, c.UpdatedAt, c.ID,
+		`UPDATE catalogs SET name = ?, updated_at = ? WHERE id = ? AND owner_id = ?`,
+		c.Name, c.UpdatedAt, c.ID, c.OwnerID,
 	)
 	if err != nil {
 		return err
@@ -97,8 +97,8 @@ func (r *CatalogRepo) Update(ctx context.Context, c *catalog.Catalog) error {
 	return nil
 }
 
-func (r *CatalogRepo) Delete(ctx context.Context, id catalog.CatalogID) error {
-	res, err := r.db.ExecContext(ctx, `DELETE FROM catalogs WHERE id = ?`, id)
+func (r *CatalogRepo) Delete(ctx context.Context, ownerID string, id catalog.CatalogID) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM catalogs WHERE id = ? AND owner_id = ?`, id, ownerID)
 	if err != nil {
 		return err
 	}

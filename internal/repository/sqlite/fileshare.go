@@ -28,7 +28,7 @@ func scanFileShare(row scanner) (*fileshare.FileShare, error) {
 	var expiresAt sql.NullTime
 	var maxDownloads sql.NullInt64
 	err := row.Scan(
-		&f.ID, &f.FileName, &f.Size, &f.ContentType, &f.StoragePath,
+		&f.ID, &f.OwnerID, &f.FileName, &f.Size, &f.ContentType, &f.StoragePath,
 		&f.Token, &catalogID, &expiresAt, &maxDownloads, &f.Downloads, &f.CreatedAt,
 	)
 	if err != nil {
@@ -50,18 +50,18 @@ func scanFileShare(row scanner) (*fileshare.FileShare, error) {
 
 func (r *FileShareRepo) Save(ctx context.Context, f *fileshare.FileShare) error {
 	_, err := r.db.ExecContext(ctx,
-		`INSERT INTO file_shares (id, file_name, size, content_type, storage_path, token, catalog_id, expires_at, max_downloads, downloads, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		f.ID, f.FileName, f.Size, f.ContentType, f.StoragePath,
+		`INSERT INTO file_shares (id, owner_id, file_name, size, content_type, storage_path, token, catalog_id, expires_at, max_downloads, downloads, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		f.ID, f.OwnerID, f.FileName, f.Size, f.ContentType, f.StoragePath,
 		f.Token, catalogIDValue(f.CatalogID), f.ExpiresAt, f.MaxDownloads, f.Downloads, f.CreatedAt,
 	)
 	return err
 }
 
-func (r *FileShareRepo) GetByID(ctx context.Context, id fileshare.FileShareID) (*fileshare.FileShare, error) {
+func (r *FileShareRepo) GetByID(ctx context.Context, ownerID string, id fileshare.FileShareID) (*fileshare.FileShare, error) {
 	row := r.db.QueryRowContext(ctx,
-		`SELECT id, file_name, size, content_type, storage_path, token, catalog_id, expires_at, max_downloads, downloads, created_at
-		 FROM file_shares WHERE id = ?`, id,
+		`SELECT id, owner_id, file_name, size, content_type, storage_path, token, catalog_id, expires_at, max_downloads, downloads, created_at
+		 FROM file_shares WHERE id = ? AND owner_id = ?`, id, ownerID,
 	)
 	f, err := scanFileShare(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -72,7 +72,7 @@ func (r *FileShareRepo) GetByID(ctx context.Context, id fileshare.FileShareID) (
 
 func (r *FileShareRepo) GetByToken(ctx context.Context, token fileshare.Token) (*fileshare.FileShare, error) {
 	row := r.db.QueryRowContext(ctx,
-		`SELECT id, file_name, size, content_type, storage_path, token, catalog_id, expires_at, max_downloads, downloads, created_at
+		`SELECT id, owner_id, file_name, size, content_type, storage_path, token, catalog_id, expires_at, max_downloads, downloads, created_at
 		 FROM file_shares WHERE token = ?`, token,
 	)
 	f, err := scanFileShare(row)
@@ -82,7 +82,7 @@ func (r *FileShareRepo) GetByToken(ctx context.Context, token fileshare.Token) (
 	return f, err
 }
 
-func (r *FileShareRepo) List(ctx context.Context, filter fileshare.Filter, p pagination.Params) (*pagination.Result[*fileshare.FileShare], error) {
+func (r *FileShareRepo) List(ctx context.Context, ownerID string, filter fileshare.Filter, p pagination.Params) (*pagination.Result[*fileshare.FileShare], error) {
 	if p.Limit <= 0 {
 		p.Limit = 20
 	}
@@ -91,13 +91,13 @@ func (r *FileShareRepo) List(ctx context.Context, filter fileshare.Filter, p pag
 	}
 	offset := (p.Page - 1) * p.Limit
 
-	var where string
-	var args []any
+	where := " WHERE owner_id = ?"
+	args := []any{ownerID}
 	if filter.CatalogID != nil {
-		where = " WHERE catalog_id = ?"
+		where += " AND catalog_id = ?"
 		args = append(args, *filter.CatalogID)
 	} else {
-		where = " WHERE catalog_id IS NULL"
+		where += " AND catalog_id IS NULL"
 	}
 
 	var total int
@@ -106,7 +106,7 @@ func (r *FileShareRepo) List(ctx context.Context, filter fileshare.Filter, p pag
 	}
 
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT id, file_name, size, content_type, storage_path, token, catalog_id, expires_at, max_downloads, downloads, created_at
+		`SELECT id, owner_id, file_name, size, content_type, storage_path, token, catalog_id, expires_at, max_downloads, downloads, created_at
 		 FROM file_shares`+where+` ORDER BY created_at DESC LIMIT ? OFFSET ?`,
 		append(args, p.Limit, offset)...,
 	)
@@ -148,8 +148,8 @@ func (r *FileShareRepo) IncrementDownloads(ctx context.Context, id fileshare.Fil
 	return err
 }
 
-func (r *FileShareRepo) Delete(ctx context.Context, id fileshare.FileShareID) error {
-	res, err := r.db.ExecContext(ctx, `DELETE FROM file_shares WHERE id = ?`, id)
+func (r *FileShareRepo) Delete(ctx context.Context, ownerID string, id fileshare.FileShareID) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM file_shares WHERE id = ? AND owner_id = ?`, id, ownerID)
 	if err != nil {
 		return err
 	}
