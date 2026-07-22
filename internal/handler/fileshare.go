@@ -75,7 +75,7 @@ func (h *FileShareHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusCreated, f)
+	httputil.WriteJSON(w, http.StatusCreated, httputil.Response{Data: f})
 }
 
 func (h *FileShareHandler) Download(w http.ResponseWriter, r *http.Request) {
@@ -105,7 +105,7 @@ func (h *FileShareHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, f)
+	httputil.WriteJSON(w, http.StatusOK, httputil.Response{Data: f})
 }
 
 func (h *FileShareHandler) List(w http.ResponseWriter, r *http.Request) {
