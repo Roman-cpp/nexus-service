@@ -75,6 +75,45 @@ func (s *FileShareService) Download(ctx context.Context, token fileshare.Token) 
 	}, nil
 }
 
+// Preview отличается от Download ровно двумя вещами: не инкрементит счётчик
+// скачиваний и отдаёт только типы, безопасные для inline-показа.
+func (s *FileShareService) Preview(ctx context.Context, token fileshare.Token) (*fileshare.PreviewResult, error) {
+	f, err := s.repo.GetByToken(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+
+	if f.IsExpired() {
+		return nil, fileshare.ErrExpired
+	}
+	// Лимит скачиваний проверяем и здесь: max_downloads ограничивает
+	// распространение содержимого, а просмотр — тоже распространение.
+	// Сам счётчик при этом не растёт, иначе просмотр сжигал бы квоту.
+	if !f.IsDownloadable() {
+		return nil, fileshare.ErrDownloadLimitReached
+	}
+
+	contentType, ok := fileshare.ResolveInlineType(f.FileName, f.ContentType)
+	if !ok {
+		return nil, fileshare.ErrPreviewUnsupported
+	}
+
+	content, err := s.storage.Get(ctx, f.StoragePath)
+	if err != nil {
+		return nil, err
+	}
+
+	return &fileshare.PreviewResult{
+		FileName:    f.FileName,
+		ContentType: contentType,
+		ModTime:     f.CreatedAt,
+		// Содержимое шары неизменяемо: новый файл — новый токен, поэтому
+		// токен и есть версия содержимого.
+		ETag:    string(f.Token),
+		Content: content,
+	}, nil
+}
+
 func (s *FileShareService) GetByID(ctx context.Context, ownerID string, id fileshare.FileShareID) (*fileshare.FileShare, error) {
 	return s.repo.GetByID(ctx, ownerID, id)
 }

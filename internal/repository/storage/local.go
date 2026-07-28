@@ -32,8 +32,14 @@ func (s *LocalStorage) Put(_ context.Context, path string, r io.Reader) error {
 	return err
 }
 
-func (s *LocalStorage) Get(_ context.Context, path string) (io.ReadCloser, error) {
-	return os.Open(filepath.Join(s.dir, filepath.FromSlash(path)))
+func (s *LocalStorage) Get(_ context.Context, path string) (io.ReadSeekCloser, error) {
+	f, err := os.Open(filepath.Join(s.dir, filepath.FromSlash(path)))
+	if err != nil {
+		// Именно nil, а не f: иначе интерфейс обернул бы nil-указатель и
+		// проверка `rs != nil` у вызывающего оказалась бы истинной.
+		return nil, err
+	}
+	return f, nil
 }
 
 func (s *LocalStorage) Delete(_ context.Context, path string) error {

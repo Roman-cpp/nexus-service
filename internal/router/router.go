@@ -29,8 +29,9 @@ func New(h *handler.ClipboardHandler, fh *handler.FileShareHandler, bh *handler.
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Route("/files", func(r chi.Router) {
-			// публичное скачивание по токену — без владельца, в этом весь смысл шаринга
+			// публичные по токену — без владельца, в этом весь смысл шаринга
 			r.Get("/dl/{token}", fh.Download)
+			r.Get("/preview/{token}", fh.Preview)
 
 			r.Group(func(r chi.Router) {
 				r.Use(ownermw.RequireOwner)

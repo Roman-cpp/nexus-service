@@ -85,16 +85,76 @@ curl -X POST http://localhost:8080/api/v1/files \
 
 ```
 Content-Type: application/pdf
-Content-Disposition: attachment; filename="report.pdf"
+Content-Disposition: attachment; filename="report.pdf"; filename*=UTF-8''report.pdf
 Content-Length: 204800
 
 <binary data>
 ```
 
+Имя файла отдаётся двумя параметрами (RFC 6266): `filename` в ASCII для
+старых клиентов и `filename*` с процентным кодированием — по нему имя с
+кириллицей или спецсимволами переживает заголовок. Читать нужно `filename*`.
+
 **Пример:**
 
 ```bash
 curl -OJ http://localhost:8080/api/v1/files/dl/3f8a1c2e9d4b7a6f0e5c2d1b8a9f4e3c
+```
+
+---
+
+### GET /api/v1/files/preview/{token} — предпросмотр файла
+
+Публичный endpoint. То же содержимое, что и у `dl`, но для показа в браузере:
+`Content-Disposition: inline`, поддержка `Range` и иммутабельный кеш.
+**Скачиванием не считается** — счётчик `downloads` не растёт и `max_downloads`
+не сгорает. Сам лимит при этом проверяется: просмотр — тоже распространение
+содержимого.
+
+**URL параметры:**
+
+| Параметр | Описание              |
+|----------|-----------------------|
+| `token`  | Значение поля `token` |
+
+**Ответ `200 OK`** (или `206 Partial Content` на запрос с `Range`)
+
+```
+Content-Type: application/pdf
+Content-Disposition: inline; filename="report.pdf"; filename*=UTF-8''report.pdf
+X-Content-Type-Options: nosniff
+Cache-Control: private, max-age=31536000, immutable
+ETag: "3f8a1c2e9d4b7a6f0e5c2d1b8a9f4e3c"
+Accept-Ranges: bytes
+
+<binary data>
+```
+
+`206` приходит на **любой** валидный `Range`, даже когда диапазон покрывает
+файл целиком, — судить об усечении нужно по `Content-Range`, а не по статусу.
+
+**Поддерживаемые типы.** Inline отдаются только заведомо безопасные типы:
+
+| Категория | Типы                                                              |
+|-----------|-------------------------------------------------------------------|
+| Картинки  | `image/png`, `image/jpeg`, `image/gif`, `image/webp`, `image/avif`, `image/bmp` |
+| Документы | `application/pdf`                                                 |
+| Текст     | `text/plain`, `text/markdown`                                     |
+| Видео     | `video/mp4`, `video/webm`                                         |
+| Аудио     | `audio/mpeg`, `audio/ogg`, `audio/wav`                            |
+
+Всё остальное — `415`. `image/svg+xml` и `text/html` в списке отсутствуют
+намеренно: inline + пользовательская загрузка на origin API = stored XSS.
+
+Если при загрузке браузер прислал пустой тип или `application/octet-stream`,
+тип восстанавливается по расширению имени файла — но только до записи из
+таблицы выше. Заявленный `text/html` расширением `.png` не «исправляется».
+
+**Пример:**
+
+```bash
+curl -H 'Range: bytes=0-1023' \
+  http://localhost:8080/api/v1/files/preview/3f8a1c2e9d4b7a6f0e5c2d1b8a9f4e3c
 ```
 
 ---
@@ -178,4 +238,5 @@ curl -OJ http://localhost:8080/api/v1/files/dl/3f8a1c2e9d4b7a6f0e5c2d1b8a9f4e3c
 | `404`       | Файл не найден                               |
 | `410 Gone`  | Срок жизни ссылки истёк                      |
 | `413`       | Файл превышает 100 MB                        |
+| `415`       | Предпросмотр для такого типа не поддерживается |
 | `500`       | Внутренняя ошибка сервера                    |

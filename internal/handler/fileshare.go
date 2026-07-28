@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -89,10 +91,51 @@ func (h *FileShareHandler) Download(w http.ResponseWriter, r *http.Request) {
 	defer result.Reader.Close()
 
 	w.Header().Set("Content-Type", result.ContentType)
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, result.FileName))
+	w.Header().Set("Content-Disposition", "attachment; "+encodeFilename(result.FileName))
 	w.Header().Set("Content-Length", strconv.FormatInt(result.Size, 10))
 	w.WriteHeader(http.StatusOK)
 	io.Copy(w, result.Reader) //nolint:errcheck
+}
+
+// Preview отдаёт содержимое для показа в браузере: inline-диспозиция,
+// поддержка Range и иммутабельный кеш. В отличие от Download не считается
+// скачиванием — счётчик не растёт и квота не сгорает.
+func (h *FileShareHandler) Preview(w http.ResponseWriter, r *http.Request) {
+	token := fileshare.Token(chi.URLParam(r, "token"))
+
+	result, err := h.svc.Preview(r.Context(), token)
+	if err != nil {
+		fileshareError(w, err)
+		return
+	}
+	defer result.Content.Close()
+
+	w.Header().Set("Content-Type", result.ContentType)
+	// nosniff обязателен: без него браузер может «угадать» text/html
+	// в файле, объявленном как text/plain, и исполнить его.
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Disposition", "inline; "+encodeFilename(result.FileName))
+	// Содержимое шары неизменяемо: новый файл — новый токен.
+	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	w.Header().Set("ETag", strconv.Quote(result.ETag))
+
+	// Range, 206, If-Range, If-None-Match и Content-Length — на нём.
+	// Content-Length руками не ставим: для 206 он другой.
+	http.ServeContent(w, r, result.FileName, result.ModTime, result.Content)
+}
+
+// encodeFilename собирает параметры имени файла для Content-Disposition по
+// RFC 6266: ASCII-вариант для старых клиентов и filename* для всего
+// остального. Кавычки и переводы строк из ASCII-варианта вырезаем — иначе
+// имя файла разрывало бы заголовок.
+func encodeFilename(name string) string {
+	ascii := strings.NewReplacer(`"`, "", `\`, "", "\n", "", "\r", "").Replace(name)
+	// QueryEscape, а не PathEscape: последний оставляет как есть `;`, `,` и
+	// `=`, то есть имя вида `a;b.pdf` обрубило бы параметр. Пробел
+	// QueryEscape кодирует как `+`, что в ext-value читается буквально.
+	escaped := strings.ReplaceAll(url.QueryEscape(name), "+", "%20")
+
+	return fmt.Sprintf("filename=%q; filename*=UTF-8''%s", ascii, escaped)
 }
 
 func (h *FileShareHandler) GetByID(w http.ResponseWriter, r *http.Request) {
@@ -162,6 +205,8 @@ func fileshareError(w http.ResponseWriter, err error) {
 		httputil.WriteError(w, http.StatusRequestEntityTooLarge, err)
 	case errors.Is(err, fileshare.ErrInvalidFileName):
 		httputil.WriteError(w, http.StatusBadRequest, err)
+	case errors.Is(err, fileshare.ErrPreviewUnsupported):
+		httputil.WriteError(w, http.StatusUnsupportedMediaType, err)
 	default:
 		httputil.WriteError(w, http.StatusInternalServerError, err)
 	}

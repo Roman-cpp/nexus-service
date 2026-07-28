@@ -17,6 +17,7 @@
 | POST | `/api/v1/files` | Загрузить файл |
 | GET | `/api/v1/files` | Список файлов |
 | GET | `/api/v1/files/dl/{token}` | Скачать файл по токену |
+| GET | `/api/v1/files/preview/{token}` | Предпросмотр файла по токену |
 | GET | `/api/v1/files/{id}` | Метаданные файла |
 | DELETE | `/api/v1/files/{id}` | Удалить файл |
 | POST | `/api/v1/bookmarks` | Создать закладку |
@@ -155,6 +156,10 @@ Query: `page`, `limit`. **Ответ `200 OK`** — `{"data": [...], "pagination
 
 Публичный endpoint. **Ответ `200 OK`** — бинарное содержимое файла с `Content-Disposition: attachment`.
 
+### GET /api/v1/files/preview/{token} — предпросмотр файла
+
+Публичный endpoint. То же содержимое, но с `Content-Disposition: inline`, поддержкой `Range` и иммутабельным кешем; счётчик `downloads` не растёт. Отдаются только безопасные для inline типы (без HTML и SVG), остальное — `415`.
+
 ### GET /api/v1/files/{id} — метаданные файла
 
 **Ответ `200 OK`** — объект FileShare.
@@ -172,6 +177,7 @@ Query: `page`, `limit`. **Ответ `200 OK`** — `{"data": [...], "pagination
 | `404`       | Файл не найден                              |
 | `410 Gone`  | Срок жизни ссылки истёк                     |
 | `413`       | Файл превышает 100 MB                       |
+| `415`       | Предпросмотр для такого типа не поддерживается |
 
 ---
 

@@ -35,3 +35,15 @@ type DownloadResult struct {
 	Size        int64
 	Reader      io.ReadCloser
 }
+
+// PreviewResult — то же содержимое, но для отдачи через http.ServeContent:
+// отсюда ReadSeeker (Range), ModTime (If-Modified-Since) и ETag (If-Range,
+// If-None-Match). Size не нужен — ServeContent берёт его через Seek.
+type PreviewResult struct {
+	FileName string
+	// Сведённый к белому списку тип, а не заявленный при загрузке.
+	ContentType string
+	ModTime     time.Time
+	ETag        string
+	Content     io.ReadSeekCloser
+}
