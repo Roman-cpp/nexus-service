@@ -122,6 +122,41 @@ func (s *FileShareService) List(ctx context.Context, ownerID string, filter file
 	return s.repo.List(ctx, ownerID, filter, p)
 }
 
+// Update переименовывает файл и/или переносит его в другой каталог.
+// Файл на диске не трогается: он лежит под идентификатором записи, а имя —
+// это метаданные, которые уходят клиенту в Content-Disposition.
+func (s *FileShareService) Update(ctx context.Context, ownerID string, id fileshare.FileShareID, dto fileshare.UpdateDTO) (*fileshare.FileShare, error) {
+	dto.Normalize()
+	if err := dto.Validate(); err != nil {
+		return nil, err
+	}
+
+	f, err := s.repo.GetByID(ctx, ownerID, id)
+	if err != nil {
+		return nil, err
+	}
+
+	if dto.FileName != nil {
+		f.FileName = *dto.FileName
+	}
+	if dto.Move {
+		// каталог-получатель обязан существовать и принадлежать тому же
+		// пользователю, иначе файл уехал бы в чужую папку
+		if dto.CatalogID != nil {
+			if _, err := s.catalogRepo.GetByID(ctx, ownerID, *dto.CatalogID); err != nil {
+				return nil, err
+			}
+		}
+		f.CatalogID = dto.CatalogID
+	}
+
+	if err := s.repo.Update(ctx, f); err != nil {
+		return nil, err
+	}
+
+	return f, nil
+}
+
 func (s *FileShareService) Delete(ctx context.Context, ownerID string, id fileshare.FileShareID) error {
 	f, err := s.repo.GetByID(ctx, ownerID, id)
 	if err != nil {

@@ -2,12 +2,17 @@ package fileshare
 
 import (
 	"io"
+	"strings"
 	"time"
 
 	"nexus/internal/domain/catalog"
+	"nexus/pkg/validation"
 )
 
 const MaxFileSize = 100 << 20 // 100 MB
+
+// MaxFileNameLen предел имени файла в большинстве ФС (в символах, не в байтах)
+const MaxFileNameLen = 255
 
 type UploadDTO struct {
 	FileName     string
@@ -25,6 +30,46 @@ func (d *UploadDTO) Validate() error {
 	}
 	if d.Size <= 0 || d.Size > MaxFileSize {
 		return ErrFileTooLarge
+	}
+	return nil
+}
+
+// UpdateDTO частичное изменение метаданных файла: переименование и перенос
+// в другой каталог. Содержимое файла не трогается — на диске оно лежит под
+// идентификатором записи, а FileName нужен только для отдачи клиенту.
+type UpdateDTO struct {
+	// FileName nil — имя не меняется
+	FileName *string
+	// Move true — файл переезжает в CatalogID; CatalogID при этом nil
+	// означает корень хранилища
+	Move      bool
+	CatalogID *catalog.CatalogID
+}
+
+// Normalize приводит имя к виду, в котором оно хранится.
+func (d *UpdateDTO) Normalize() {
+	if d.FileName != nil {
+		name := strings.TrimSpace(validation.StripControl(*d.FileName))
+		d.FileName = &name
+	}
+}
+
+func (d *UpdateDTO) Validate() error {
+	if d.FileName == nil && !d.Move {
+		return ErrEmptyUpdate
+	}
+	if d.FileName == nil {
+		return nil
+	}
+
+	name := *d.FileName
+	if name == "" || validation.Length(name) > MaxFileNameLen {
+		return ErrInvalidFileName
+	}
+	// разделители пути увели бы файл из своей директории при отдаче
+	// и ломают имя в заголовке Content-Disposition
+	if strings.ContainsAny(name, `/\`) || name == "." || name == ".." {
+		return ErrInvalidFileName
 	}
 	return nil
 }

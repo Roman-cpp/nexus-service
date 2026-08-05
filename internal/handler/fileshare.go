@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -181,6 +182,50 @@ func (h *FileShareHandler) List(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// fileSharePatchBody тело PATCH: переименование и перенос.
+// CatalogID — сырой JSON, потому что здесь важны три разных случая:
+// поля нет (каталог не меняется), null (в корень) и строка (в этот каталог).
+// Обычный *string слил бы первые два в nil.
+type fileSharePatchBody struct {
+	FileName  *string         `json:"file_name"`
+	CatalogID json.RawMessage `json:"catalog_id"`
+}
+
+func (h *FileShareHandler) Update(w http.ResponseWriter, r *http.Request) {
+	id := fileshare.FileShareID(chi.URLParam(r, "id"))
+
+	var body fileSharePatchBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		httputil.WriteError(w, http.StatusBadRequest, err)
+		return
+	}
+
+	dto := fileshare.UpdateDTO{FileName: body.FileName}
+
+	if len(body.CatalogID) > 0 {
+		dto.Move = true
+		if string(body.CatalogID) != "null" {
+			var raw string
+			if err := json.Unmarshal(body.CatalogID, &raw); err != nil || raw == "" {
+				httputil.WriteError(w, http.StatusBadRequest,
+					fmt.Errorf("invalid catalog_id: expected id string or null"))
+				return
+			}
+			catalogID := catalog.CatalogID(raw)
+			dto.CatalogID = &catalogID
+		}
+	}
+
+	ownerID, _ := ownermw.OwnerID(r.Context())
+	f, err := h.svc.Update(r.Context(), ownerID, id, dto)
+	if err != nil {
+		fileshareError(w, err)
+		return
+	}
+
+	httputil.WriteJSON(w, http.StatusOK, httputil.Response{Data: f})
+}
+
 func (h *FileShareHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	id := fileshare.FileShareID(chi.URLParam(r, "id"))
 	ownerID, _ := ownermw.OwnerID(r.Context())
@@ -197,6 +242,11 @@ func fileshareError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, fileshare.ErrNotFound):
 		httputil.WriteError(w, http.StatusNotFound, err)
+	// каталог-получатель не найден или чужой: снаружи это тот же «нет такого»
+	case errors.Is(err, catalog.ErrNotFound):
+		httputil.WriteError(w, http.StatusNotFound, err)
+	case errors.Is(err, fileshare.ErrEmptyUpdate):
+		httputil.WriteError(w, http.StatusBadRequest, err)
 	case errors.Is(err, fileshare.ErrExpired):
 		httputil.WriteError(w, http.StatusGone, err)
 	case errors.Is(err, fileshare.ErrDownloadLimitReached):

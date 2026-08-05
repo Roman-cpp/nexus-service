@@ -54,6 +54,7 @@ func New(
 				r.Post("/", fh.Upload)
 				r.Get("/", fh.List)
 				r.Get("/{id}", fh.GetByID)
+				r.Patch("/{id}", fh.Update)
 				r.Delete("/{id}", fh.Delete)
 			})
 		})

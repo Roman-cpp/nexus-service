@@ -8,5 +8,6 @@ var (
 	ErrDownloadLimitReached = errors.New("fileshare: download limit reached")
 	ErrFileTooLarge         = errors.New("fileshare: file too large")
 	ErrInvalidFileName      = errors.New("fileshare: invalid file name")
+	ErrEmptyUpdate          = errors.New("fileshare: nothing to update")
 	ErrPreviewUnsupported   = errors.New("fileshare: preview is not supported for this content type")
 )

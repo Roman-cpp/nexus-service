@@ -17,6 +17,8 @@ type Repository interface {
 	GetByID(ctx context.Context, ownerID string, id FileShareID) (*FileShare, error)
 	GetByToken(ctx context.Context, token Token) (*FileShare, error)
 	List(ctx context.Context, ownerID string, filter Filter, p pagination.Params) (*pagination.Result[*FileShare], error)
+	// Update меняет только метаданные записи: имя и каталог
+	Update(ctx context.Context, f *FileShare) error
 	IncrementDownloads(ctx context.Context, id FileShareID) error
 	Delete(ctx context.Context, ownerID string, id FileShareID) error
 }

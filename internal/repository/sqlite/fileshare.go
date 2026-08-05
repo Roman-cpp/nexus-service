@@ -141,6 +141,31 @@ func (r *FileShareRepo) List(ctx context.Context, ownerID string, filter filesha
 	}, nil
 }
 
+// Update меняет только имя и каталог: содержимое на диске лежит под
+// storage_path и при переименовании/переносе не двигается.
+func (r *FileShareRepo) Update(ctx context.Context, f *fileshare.FileShare) error {
+	var catalogID any
+	if f.CatalogID != nil {
+		catalogID = string(*f.CatalogID)
+	}
+
+	res, err := r.db.ExecContext(ctx,
+		`UPDATE file_shares SET file_name = ?, catalog_id = ? WHERE id = ? AND owner_id = ?`,
+		f.FileName, catalogID, f.ID, f.OwnerID,
+	)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return fileshare.ErrNotFound
+	}
+	return nil
+}
+
 func (r *FileShareRepo) IncrementDownloads(ctx context.Context, id fileshare.FileShareID) error {
 	_, err := r.db.ExecContext(ctx,
 		`UPDATE file_shares SET downloads = downloads + 1 WHERE id = ?`, id,
