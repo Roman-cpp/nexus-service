@@ -28,7 +28,13 @@ func (d *UploadDTO) Validate() error {
 	if d.FileName == "" {
 		return ErrInvalidFileName
 	}
-	if d.Size <= 0 || d.Size > MaxFileSize {
+	// пустой файл — не то же самое, что слишком большой: нулевой размер
+	// приходит, когда браузер не смог прочитать выбранный файл (например,
+	// он лежит в облаке), и отвечать на это «файл слишком большой» — вранье
+	if d.Size <= 0 {
+		return ErrEmptyFile
+	}
+	if d.Size > MaxFileSize {
 		return ErrFileTooLarge
 	}
 	return nil

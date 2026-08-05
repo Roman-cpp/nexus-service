@@ -253,6 +253,8 @@ func fileshareError(w http.ResponseWriter, err error) {
 		httputil.WriteError(w, http.StatusForbidden, err)
 	case errors.Is(err, fileshare.ErrFileTooLarge):
 		httputil.WriteError(w, http.StatusRequestEntityTooLarge, err)
+	case errors.Is(err, fileshare.ErrEmptyFile):
+		httputil.WriteError(w, http.StatusBadRequest, err)
 	case errors.Is(err, fileshare.ErrInvalidFileName):
 		httputil.WriteError(w, http.StatusBadRequest, err)
 	case errors.Is(err, fileshare.ErrPreviewUnsupported):
