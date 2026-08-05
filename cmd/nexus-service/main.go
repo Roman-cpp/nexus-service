@@ -44,7 +44,27 @@ func main() {
 	bookmarkService := service.NewBookmarkService(bookmarkRepo)
 	bookmarkHandler := handler.NewBookmarkHandler(bookmarkService)
 
-	r := router.New(clipboardHandler, fileShareHandler, bookmarkHandler, catalogHandler)
+	taskRepo := sqlite.NewTaskRepo(db)
+	taskService := service.NewTaskService(taskRepo)
+	taskHandler := handler.NewTaskHandler(taskService)
+
+	noteRepo := sqlite.NewNoteRepo(db)
+	noteService := service.NewNoteService(noteRepo)
+	noteHandler := handler.NewNoteHandler(noteService)
+
+	calendarRepo := sqlite.NewCalendarRepo(db)
+	calendarService := service.NewCalendarService(calendarRepo)
+	calendarHandler := handler.NewCalendarHandler(calendarService)
+
+	r := router.New(
+		clipboardHandler,
+		fileShareHandler,
+		bookmarkHandler,
+		catalogHandler,
+		taskHandler,
+		noteHandler,
+		calendarHandler,
+	)
 
 	srv := &http.Server{
 		Addr:         cfg.Addr,

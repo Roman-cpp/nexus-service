@@ -3,6 +3,8 @@ package middleware
 import (
 	"context"
 	"net/http"
+
+	"nexus/pkg/httputil"
 )
 
 type contextKey string
@@ -15,7 +17,10 @@ func RequireOwner(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ownerID := r.Header.Get("X-User-Id")
 		if ownerID == "" {
-			http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+			// строго 401: на нем фронтовый интерцептор делает POST /auth/refresh
+			// и повторяет запрос; на 403 автопродление сессии не сработает
+			httputil.WriteAPIError(w, http.StatusUnauthorized,
+				httputil.CodeUnauthorized, "Требуется авторизация")
 			return
 		}
 		ctx := context.WithValue(r.Context(), contextKeyOwnerID, ownerID)

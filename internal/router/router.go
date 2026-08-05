@@ -13,7 +13,23 @@ import (
 	ownermw "nexus/internal/middleware"
 )
 
-func New(h *handler.ClipboardHandler, fh *handler.FileShareHandler, bh *handler.BookmarkHandler, ch *handler.CatalogHandler) *chi.Mux {
+// Лимиты на модифицирующие запросы одного пользователя.
+// У заметок он выше: фронт шлет PATCH с дебаунсом прямо во время набора текста.
+const (
+	taskWriteRateLimit     = 60
+	noteWriteRateLimit     = 120
+	calendarWriteRateLimit = 60
+)
+
+func New(
+	h *handler.ClipboardHandler,
+	fh *handler.FileShareHandler,
+	bh *handler.BookmarkHandler,
+	ch *handler.CatalogHandler,
+	th *handler.TaskHandler,
+	nh *handler.NoteHandler,
+	cnh *handler.CalendarHandler,
+) *chi.Mux {
 	r := chi.NewRouter()
 	r.Use(middleware.RedirectSlashes)
 	r.Use(middleware.Logger)
@@ -77,6 +93,31 @@ func New(h *handler.ClipboardHandler, fh *handler.FileShareHandler, bh *handler.
 				r.Get("/{id}", bh.GetByID)
 				r.Put("/{id}", bh.Update)
 				r.Delete("/{id}", bh.Delete)
+			})
+			r.Route("/tasks", func(r chi.Router) {
+				r.Use(ownermw.RateLimitByOwner(taskWriteRateLimit))
+				r.Post("/", th.Create)
+				r.Get("/", th.List)
+				r.Get("/{id}", th.GetByID)
+				r.Patch("/{id}", th.Update)
+				r.Delete("/{id}", th.Delete)
+			})
+			r.Route("/notes", func(r chi.Router) {
+				r.Use(ownermw.RateLimitByOwner(noteWriteRateLimit))
+				r.Post("/", nh.Create)
+				r.Get("/", nh.List)
+				r.Get("/{id}", nh.GetByID)
+				r.Patch("/{id}", nh.Update)
+				r.Delete("/{id}", nh.Delete)
+			})
+			// вложенный префикс: рядом позже встанут другие календарные
+			// сущности (/calendar/events) без конфликта имен
+			r.Route("/calendar/notes", func(r chi.Router) {
+				r.Use(ownermw.RateLimitByOwner(calendarWriteRateLimit))
+				r.Get("/", cnh.List)
+				r.Get("/{date}", cnh.GetByDate)
+				r.Put("/{date}", cnh.Upsert)
+				r.Delete("/{date}", cnh.Delete)
 			})
 		})
 	})
