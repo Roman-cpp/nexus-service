@@ -90,8 +90,64 @@ func (s *NoteService) Delete(ctx context.Context, ownerID string, id note.NoteID
 	return nil
 }
 
+// Share включает публичный доступ к заметке. Идемпотентно: у уже расшаренной
+// заметки токен не меняется — иначе двойной клик по «Поделиться» убивал бы
+// только что разосланную ссылку.
+func (s *NoteService) Share(ctx context.Context, ownerID string, id note.NoteID) (*note.Note, error) {
+	n, err := s.repo.GetByID(ctx, ownerID, id)
+	if err != nil {
+		return nil, err
+	}
+	if n.IsShared() {
+		return n, nil
+	}
+
+	n.Share()
+	if err := s.repo.UpdateShare(ctx, n); err != nil {
+		return nil, err
+	}
+
+	logNote("shared", ownerID, id)
+	return n, nil
+}
+
+// Unshare отзывает публичный доступ. Идемпотентно, как и Delete: у заметки без
+// токена работы нет, а отсутствующая или чужая заметка — не ошибка, фронт
+// снимает доступ оптимистично.
+func (s *NoteService) Unshare(ctx context.Context, ownerID string, id note.NoteID) error {
+	n, err := s.repo.GetByID(ctx, ownerID, id)
+	if errors.Is(err, note.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !n.IsShared() {
+		return nil
+	}
+
+	n.Unshare()
+	if err := s.repo.UpdateShare(ctx, n); err != nil && !errors.Is(err, note.ErrNotFound) {
+		return err
+	}
+
+	logNote("unshared", ownerID, id)
+	return nil
+}
+
+// GetPublic отдает заметку по публичной ссылке. Владельца тут нет и быть не
+// может: единственный ключ доступа — сам токен.
+func (s *NoteService) GetPublic(ctx context.Context, token note.ShareToken) (*note.PublicNote, error) {
+	n, err := s.repo.GetByShareToken(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	return n.Public(), nil
+}
+
 // logNote пишет модифицирующие операции. Заголовок и текст в лог не идут —
-// это пользовательский контент.
+// это пользовательский контент. Токен публичной ссылки тоже: он и так осядет
+// в access-логе гейтвея как часть URI, дублировать его тут незачем.
 func logNote(action, ownerID string, id note.NoteID) {
 	log.Printf("note %s owner_id=%s note_id=%s", action, ownerID, id)
 }

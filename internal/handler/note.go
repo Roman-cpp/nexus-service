@@ -134,6 +134,69 @@ func (h *NoteHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// Share включает публичный доступ и возвращает заметку с токеном: фронту нужен
+// весь объект, чтобы обновить состояние в списке одним ответом.
+func (h *NoteHandler) Share(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if err := requireUUID(id); err != nil {
+		noteError(w, err)
+		return
+	}
+
+	ownerID, _ := ownermw.OwnerID(r.Context())
+	n, err := h.svc.Share(r.Context(), ownerID, note.NoteID(id))
+	if err != nil {
+		noteError(w, err)
+		return
+	}
+
+	httputil.WriteJSON(w, http.StatusOK, httputil.Response{Data: n})
+}
+
+func (h *NoteHandler) Unshare(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if err := requireUUID(id); err != nil {
+		noteError(w, err)
+		return
+	}
+
+	ownerID, _ := ownermw.OwnerID(r.Context())
+	if err := h.svc.Unshare(r.Context(), ownerID, note.NoteID(id)); err != nil {
+		noteError(w, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// GetPublic отдает заметку по публичной ссылке. Владельца в контексте нет:
+// маршрут живет вне группы RequireOwner.
+func (h *NoteHandler) GetPublic(w http.ResponseWriter, r *http.Request) {
+	token := chi.URLParam(r, "token")
+	// формат проверяем до похода в базу, как requireUUID у приватных роутов.
+	// 404, а не 400: снаружи «мусорный токен» и «такой ссылки нет» должны быть
+	// неразличимы
+	if !note.IsShareTokenFormat(token) {
+		writeNotFound(w, "Заметка не найдена")
+		return
+	}
+
+	n, err := h.svc.GetPublic(r.Context(), note.ShareToken(token))
+	if err != nil {
+		noteError(w, err)
+		return
+	}
+
+	// ссылку рассылают в мессенджерах, оттуда ее подхватывают краулеры.
+	// «Публичная» тут значит «доступна по ссылке», а не «ищется в поиске»
+	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	// правка заметки должна доезжать до получателя по F5, поэтому no-cache,
+	// а не долгоживущий кеш
+	w.Header().Set("Cache-Control", "no-cache")
+
+	httputil.WriteJSON(w, http.StatusOK, httputil.Response{Data: n})
+}
+
 func noteError(w http.ResponseWriter, err error) {
 	if errors.Is(err, note.ErrNotFound) {
 		writeNotFound(w, "Заметка не найдена")

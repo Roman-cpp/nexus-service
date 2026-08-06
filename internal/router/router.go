@@ -44,6 +44,15 @@ func New(
 	r.Handle("/metrics", promhttp.Handler())
 
 	r.Route("/api/v1", func(r chi.Router) {
+		// Публичный доступ по токену вынесен под отдельный префикс, а не
+		// вложен в /notes: на гейтвее это одна локация-исключение мимо
+		// auth_request на весь сервис вместо исключения на каждый ресурс,
+		// и видно сразу, что все под /public отдается без сессии.
+		// RateLimitByOwner сюда вешать нельзя — он берет ключ из контекста,
+		// у анонима тот пустой, и все получатели легли бы в одно ведро;
+		// анонимный трафик ограничивает gateway.
+		r.Get("/public/notes/{token}", nh.GetPublic)
+
 		r.Route("/files", func(r chi.Router) {
 			// публичные по токену — без владельца, в этом весь смысл шаринга
 			r.Get("/dl/{token}", fh.Download)
@@ -110,6 +119,8 @@ func New(
 				r.Get("/{id}", nh.GetByID)
 				r.Patch("/{id}", nh.Update)
 				r.Delete("/{id}", nh.Delete)
+				r.Post("/{id}/share", nh.Share)
+				r.Delete("/{id}/share", nh.Unshare)
 			})
 			// вложенный префикс: рядом позже встанут другие календарные
 			// сущности (/calendar/events) без конфликта имен
