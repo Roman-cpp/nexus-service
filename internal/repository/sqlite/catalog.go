@@ -81,8 +81,8 @@ func (r *CatalogRepo) HasChildren(ctx context.Context, id catalog.CatalogID) (bo
 
 func (r *CatalogRepo) Update(ctx context.Context, c *catalog.Catalog) error {
 	res, err := r.db.ExecContext(ctx,
-		`UPDATE catalogs SET name = ?, updated_at = ? WHERE id = ? AND owner_id = ?`,
-		c.Name, c.UpdatedAt, c.ID, c.OwnerID,
+		`UPDATE catalogs SET name = ?, parent_id = ?, updated_at = ? WHERE id = ? AND owner_id = ?`,
+		c.Name, parentIDValue(c.ParentID), c.UpdatedAt, c.ID, c.OwnerID,
 	)
 	if err != nil {
 		return err

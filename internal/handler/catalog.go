@@ -3,6 +3,7 @@ package handler
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -77,15 +78,36 @@ func (h *CatalogHandler) Update(w http.ResponseWriter, r *http.Request) {
 	id := catalog.CatalogID(chi.URLParam(r, "id"))
 
 	var body struct {
-		Name string `json:"name"`
+		Name     *string         `json:"name"`
+		ParentID json.RawMessage `json:"parent_id"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, err)
 		return
 	}
 
+	dto := catalog.UpdateDTO{Name: body.Name}
+
+	// у parent_id значимы три состояния: поля нет — каталог остаётся на
+	// месте, явный null — переезжает в корень, строка — к конкретному
+	// родителю. Отличить их можно только по сырым байтам: nil-указатель
+	// склеил бы «не трогать» и «в корень» в одно.
+	if len(body.ParentID) > 0 {
+		dto.Move = true
+		if string(body.ParentID) != "null" {
+			var raw string
+			if err := json.Unmarshal(body.ParentID, &raw); err != nil || raw == "" {
+				httputil.WriteError(w, http.StatusBadRequest,
+					fmt.Errorf("invalid parent_id: expected id string or null"))
+				return
+			}
+			parentID := catalog.CatalogID(raw)
+			dto.ParentID = &parentID
+		}
+	}
+
 	ownerID, _ := ownermw.OwnerID(r.Context())
-	c, err := h.svc.Update(r.Context(), ownerID, id, &catalog.UpdateDTO{Name: body.Name})
+	c, err := h.svc.Update(r.Context(), ownerID, id, &dto)
 	if err != nil {
 		catalogError(w, err)
 		return
@@ -118,7 +140,9 @@ func catalogError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, catalog.ErrNotFound):
 		httputil.WriteError(w, http.StatusNotFound, err)
-	case errors.Is(err, catalog.ErrInvalidName), errors.Is(err, catalog.ErrCyclicParent):
+	case errors.Is(err, catalog.ErrInvalidName),
+		errors.Is(err, catalog.ErrCyclicParent),
+		errors.Is(err, catalog.ErrEmptyUpdate):
 		httputil.WriteError(w, http.StatusBadRequest, err)
 	case errors.Is(err, catalog.ErrNameTaken):
 		httputil.WriteError(w, http.StatusConflict, err)

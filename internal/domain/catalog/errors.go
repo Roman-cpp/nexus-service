@@ -8,4 +8,5 @@ var (
 	ErrInvalidName     = errors.New("catalog: invalid name")
 	ErrCatalogNotEmpty = errors.New("catalog: not empty")
 	ErrCyclicParent    = errors.New("catalog: cyclic parent reference")
+	ErrEmptyUpdate     = errors.New("catalog: nothing to update")
 )
