@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"errors"
+	"io"
 
 	"nexus/internal/domain/catalog"
 	"nexus/internal/domain/fileshare"
@@ -93,14 +95,22 @@ func (s *FileShareService) Preview(ctx context.Context, token fileshare.Token) (
 		return nil, fileshare.ErrDownloadLimitReached
 	}
 
-	contentType, ok := fileshare.ResolveInlineType(f.FileName, f.ContentType)
-	if !ok {
-		return nil, fileshare.ErrPreviewUnsupported
-	}
-
 	content, err := s.storage.Get(ctx, f.StoragePath)
 	if err != nil {
 		return nil, err
+	}
+
+	contentType, ok := fileshare.ResolveInlineType(f.FileName, f.ContentType)
+	if !ok {
+		// Не двоичный формат из белого списка — остаётся шанс, что это
+		// текст. Решают сами байты, а не заявленный тип: браузер при
+		// загрузке проставляет его как придётся, и почти всё, что можно
+		// открыть блокнотом, приезжает как application/octet-stream.
+		contentType, err = resolveTextType(content)
+		if err != nil {
+			content.Close()
+			return nil, err
+		}
 	}
 
 	return &fileshare.PreviewResult{
@@ -155,6 +165,35 @@ func (s *FileShareService) Update(ctx context.Context, ownerID string, id filesh
 	}
 
 	return f, nil
+}
+
+// resolveTextType читает начало содержимого и возвращает Content-Type, с
+// которым его можно показать текстом, либо ErrPreviewUnsupported.
+//
+// Тип всегда text/plain, каким бы ни было расширение: вместе с nosniff это
+// и есть защита от stored XSS — HTML и SVG браузер покажет исходником.
+// Меняется только метка кодировки, чтобы кириллица в cp1251 не превратилась
+// в мусор.
+//
+// После пробы курсор возвращается в начало: тот же поток уходит в
+// http.ServeContent, который сам разбирается с Range и длиной.
+func resolveTextType(content io.ReadSeeker) (string, error) {
+	sample := make([]byte, fileshare.TextSampleSize)
+	n, err := io.ReadFull(content, sample)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return "", err
+	}
+
+	charset, ok := fileshare.DetectTextCharset(sample[:n])
+	if !ok {
+		return "", fileshare.ErrPreviewUnsupported
+	}
+
+	if _, err := content.Seek(0, io.SeekStart); err != nil {
+		return "", err
+	}
+
+	return "text/plain; charset=" + charset, nil
 }
 
 func (s *FileShareService) Delete(ctx context.Context, ownerID string, id fileshare.FileShareID) error {
