@@ -116,8 +116,12 @@ func (h *FileShareHandler) Preview(w http.ResponseWriter, r *http.Request) {
 	// в файле, объявленном как text/plain, и исполнить его.
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Disposition", "inline; "+encodeFilename(result.FileName))
-	// Содержимое шары неизменяемо: новый файл — новый токен.
-	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	// no-cache, а не immutable: содержимое стало изменяемым (см. UpdateContent),
+	// а immutable запрещает браузеру переспрашивать вообще — отредактированный
+	// файл остался бы старым в кеше на год, и никакой ETag этого бы не спас.
+	// no-cache не запрещает хранить ответ, а лишь требует ревалидации: при
+	// неизменном содержимом это дешёвый 304 на ETag ниже.
+	w.Header().Set("Cache-Control", "private, no-cache")
 	w.Header().Set("ETag", strconv.Quote(result.ETag))
 
 	// Range, 206, If-Range, If-None-Match и Content-Length — на нём.
@@ -219,6 +223,42 @@ func (h *FileShareHandler) Update(w http.ResponseWriter, r *http.Request) {
 	ownerID, _ := ownermw.OwnerID(r.Context())
 	f, err := h.svc.Update(r.Context(), ownerID, id, dto)
 	if err != nil {
+		fileshareError(w, err)
+		return
+	}
+
+	httputil.WriteJSON(w, http.StatusOK, httputil.Response{Data: f})
+}
+
+// UpdateContent заменяет содержимое файла. Тело запроса — сами байты, без
+// multipart: заменяется ровно один файл, оборачивать его в форму незачем.
+// Content-Type запроса становится типом файла.
+func (h *FileShareHandler) UpdateContent(w http.ResponseWriter, r *http.Request) {
+	id := fileshare.FileShareID(chi.URLParam(r, "id"))
+	defer r.Body.Close()
+
+	// ContentLength -1 при chunked-теле: длина неизвестна заранее, отвергнуть
+	// заведомо большое тело не читая не выйдет — на этот случай ниже стоит
+	// MaxBytesReader, он оборвёт чтение на пределе.
+	if r.ContentLength > fileshare.MaxFileSize {
+		fileshareError(w, fileshare.ErrFileTooLarge)
+		return
+	}
+
+	dto := &fileshare.UpdateContentDTO{
+		ContentType: r.Header.Get("Content-Type"),
+		Size:        r.ContentLength,
+		Reader:      http.MaxBytesReader(w, r.Body, fileshare.MaxFileSize),
+	}
+
+	ownerID, _ := ownermw.OwnerID(r.Context())
+	f, err := h.svc.UpdateContent(r.Context(), ownerID, id, dto)
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			fileshareError(w, fileshare.ErrFileTooLarge)
+			return
+		}
 		fileshareError(w, err)
 		return
 	}

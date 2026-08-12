@@ -24,9 +24,14 @@ type FileShare struct {
 	MaxDownloads *int               `json:"max_downloads,omitempty"`
 	Downloads    int                `json:"downloads"`
 	CreatedAt    time.Time          `json:"created_at"`
+	// ContentUpdatedAt — версия содержимого: из неё считаются ModTime и ETag
+	// превью. Меняется только при перезаписи байтов; переименование и перенос
+	// её не трогают, иначе кеш превью сбрасывался бы без причины.
+	ContentUpdatedAt time.Time `json:"content_updated_at"`
 }
 
 func NewFileShare(ownerID, fileName, contentType string, size int64, storagePath string, catalogID *catalog.CatalogID, expiresAt *time.Time, maxDownloads *int) *FileShare {
+	now := time.Now()
 	return &FileShare{
 		ID:           newID(),
 		OwnerID:      ownerID,
@@ -39,7 +44,9 @@ func NewFileShare(ownerID, fileName, contentType string, size int64, storagePath
 		ExpiresAt:    expiresAt,
 		MaxDownloads: maxDownloads,
 		Downloads:    0,
-		CreatedAt:    time.Now(),
+		CreatedAt:    now,
+		// Загрузка — это и есть первая запись содержимого.
+		ContentUpdatedAt: now,
 	}
 }
 

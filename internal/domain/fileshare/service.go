@@ -13,5 +13,6 @@ type Service interface {
 	GetByID(ctx context.Context, ownerID string, id FileShareID) (*FileShare, error)
 	List(ctx context.Context, ownerID string, filter Filter, p pagination.Params) (*pagination.Result[*FileShare], error)
 	Update(ctx context.Context, ownerID string, id FileShareID, dto UpdateDTO) (*FileShare, error)
+	UpdateContent(ctx context.Context, ownerID string, id FileShareID, dto *UpdateContentDTO) (*FileShare, error)
 	Delete(ctx context.Context, ownerID string, id FileShareID) error
 }

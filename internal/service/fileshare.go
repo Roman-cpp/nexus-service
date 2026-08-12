@@ -3,7 +3,9 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"time"
 
 	"nexus/internal/domain/catalog"
 	"nexus/internal/domain/fileshare"
@@ -116,12 +118,71 @@ func (s *FileShareService) Preview(ctx context.Context, token fileshare.Token) (
 	return &fileshare.PreviewResult{
 		FileName:    f.FileName,
 		ContentType: contentType,
-		ModTime:     f.CreatedAt,
-		// Содержимое шары неизменяемо: новый файл — новый токен, поэтому
-		// токен и есть версия содержимого.
-		ETag:    string(f.Token),
+		ModTime:     f.ContentUpdatedAt,
+		// Токен как версия содержимого больше не годится: содержимое можно
+		// перезаписать через UpdateContent, а токен при этом сохраняется —
+		// в этом весь смысл правки, публичные ссылки не должны ломаться.
+		// Поэтому версия — момент последней записи байтов. Токен оставлен в
+		// составе, чтобы ETag не совпал у двух разных файлов, обновлённых
+		// в одну и ту же наносекунду.
+		ETag:    fmt.Sprintf("%s-%d", f.Token, f.ContentUpdatedAt.UnixNano()),
 		Content: content,
 	}, nil
+}
+
+// countingReader считает байты, прошедшие сквозь него. Нужен, потому что
+// Storage.Put принимает io.Reader и длину не возвращает, а размер требуется
+// записать в БД: из него берётся Content-Length при скачивании.
+type countingReader struct {
+	r io.Reader
+	n int64
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
+}
+
+// UpdateContent перезаписывает содержимое файла на месте.
+//
+// Блоб лежит под идентификатором записи (StoragePath = string(ID)), поэтому
+// перезапись не создаёт новую запись: id, токен, публичная ссылка, каталог и
+// счётчик скачиваний сохраняются. Меняются только размер, тип и версия
+// содержимого.
+func (s *FileShareService) UpdateContent(ctx context.Context, ownerID string, id fileshare.FileShareID, dto *fileshare.UpdateContentDTO) (*fileshare.FileShare, error) {
+	if err := dto.Validate(); err != nil {
+		return nil, err
+	}
+
+	f, err := s.repo.GetByID(ctx, ownerID, id)
+	if err != nil {
+		return nil, err
+	}
+
+	counting := &countingReader{r: dto.Reader}
+	if err := s.storage.Put(ctx, f.StoragePath, counting); err != nil {
+		return nil, err
+	}
+
+	f.Size = counting.n
+	if dto.ContentType != "" {
+		f.ContentType = dto.ContentType
+	}
+	f.ContentUpdatedAt = time.Now()
+
+	// Откатить запись на диске уже нечем — прежние байты перезаписаны, и
+	// Storage их не версионирует. Поэтому при отказе БД запись останется со
+	// старым размером, а на диске будет новое содержимое: скачивание отдаст
+	// неверный Content-Length. Закрыть это окно можно только записью во
+	// временный путь с последующей заменой, то есть расширением Storage;
+	// пока сознательно живём с ним — запись в локальную SQLite отказывает
+	// разве что при заполненном диске.
+	if err := s.repo.UpdateContent(ctx, f); err != nil {
+		return nil, err
+	}
+
+	return f, nil
 }
 
 func (s *FileShareService) GetByID(ctx context.Context, ownerID string, id fileshare.FileShareID) (*fileshare.FileShare, error) {

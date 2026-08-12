@@ -19,6 +19,10 @@ type Repository interface {
 	List(ctx context.Context, ownerID string, filter Filter, p pagination.Params) (*pagination.Result[*FileShare], error)
 	// Update меняет только метаданные записи: имя и каталог
 	Update(ctx context.Context, f *FileShare) error
+	// UpdateContent меняет метаданные содержимого: размер, тип и отметку
+	// ContentUpdatedAt. Имя и каталог не трогает — иначе одновременная
+	// правка и переименование затирали бы друг друга.
+	UpdateContent(ctx context.Context, f *FileShare) error
 	IncrementDownloads(ctx context.Context, id FileShareID) error
 	Delete(ctx context.Context, ownerID string, id FileShareID) error
 }

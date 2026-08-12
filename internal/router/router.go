@@ -64,6 +64,9 @@ func New(
 				r.Get("/", fh.List)
 				r.Get("/{id}", fh.GetByID)
 				r.Patch("/{id}", fh.Update)
+				// замена содержимого на месте: PATCH выше меняет только имя
+				// и каталог, а тут в теле едут сами байты файла
+				r.Put("/{id}/content", fh.UpdateContent)
 				r.Delete("/{id}", fh.Delete)
 			})
 		})
