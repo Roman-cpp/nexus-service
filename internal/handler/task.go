@@ -62,7 +62,7 @@ func (h *TaskHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusCreated, httputil.Response{Data: t})
+	httputil.WriteData(w, http.StatusCreated, t)
 }
 
 func (h *TaskHandler) GetByID(w http.ResponseWriter, r *http.Request) {
@@ -79,7 +79,7 @@ func (h *TaskHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, httputil.Response{Data: t})
+	httputil.WriteData(w, http.StatusOK, t)
 }
 
 func (h *TaskHandler) List(w http.ResponseWriter, r *http.Request) {
@@ -107,16 +107,12 @@ func (h *TaskHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, httputil.PaginationResponse{
-		Data: result.Page.Items,
-		Pagination: &httputil.Pagination{
-			Total:      result.Page.Total,
-			Page:       result.Page.Page,
-			Limit:      result.Page.Limit,
-			TotalPages: result.Page.TotalPages,
-		},
-		Counts: result.Counts,
-	})
+	httputil.WritePagination(w, http.StatusOK, result.Page.Items, &httputil.Pagination{
+		Total:      result.Page.Total,
+		Page:       result.Page.Page,
+		Limit:      result.Page.Limit,
+		TotalPages: result.Page.TotalPages,
+	}, result.Counts)
 }
 
 func (h *TaskHandler) Update(w http.ResponseWriter, r *http.Request) {
@@ -149,7 +145,7 @@ func (h *TaskHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, httputil.Response{Data: t})
+	httputil.WriteData(w, http.StatusOK, t)
 }
 
 func (h *TaskHandler) Delete(w http.ResponseWriter, r *http.Request) {

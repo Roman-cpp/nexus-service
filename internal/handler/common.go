@@ -57,8 +57,10 @@ func paginationParams(r *http.Request) (pagination.Params, error) {
 	if err != nil {
 		return pagination.Params{}, err
 	}
-	if limit > maxLimit {
-		return pagination.Params{}, validation.New("limit", "Максимум "+strconv.Itoa(maxLimit))
+	// правила валидатора собираются строкой, поэтому предел берется из
+	// константы, а не дублируется литералом
+	if err := validation.Var(limit, "limit", "lte="+strconv.Itoa(maxLimit)); err != nil {
+		return pagination.Params{}, err
 	}
 
 	return pagination.Params{Page: page, Limit: limit}, nil
@@ -79,31 +81,38 @@ func positiveIntQuery(r *http.Request, key string, def int) (int, error) {
 
 // requireUUID проверяет идентификатор из пути до похода в базу.
 func requireUUID(id string) error {
-	if !validation.IsUUID(id) {
-		return validation.New("id", "Ожидается идентификатор в формате UUID")
-	}
-	return nil
+	return validation.Var(id, "id", "uuid")
 }
 
 // writeCommonError отдает ошибки, общие для всех ресурсов: валидация, слишком
 // большое тело, все остальное — 500 без текста исключения наружу.
 func writeCommonError(w http.ResponseWriter, err error) {
-	var invalid *validation.Error
+	var invalid validation.Errors
 	switch {
 	case errors.As(err, &invalid):
-		httputil.WriteAPIError(w, http.StatusBadRequest,
+		httputil.WriteValidationError(w, http.StatusBadRequest,
 			httputil.CodeValidationError, "Некорректные параметры запроса",
-			httputil.ErrorDetail{Path: invalid.Path, Message: invalid.Message})
+			toViolations(invalid))
 	case errors.Is(err, errPayloadTooLarge):
-		httputil.WriteAPIError(w, http.StatusRequestEntityTooLarge,
+		httputil.WriteError(w, http.StatusRequestEntityTooLarge,
 			httputil.CodePayloadTooLarge, "Тело запроса слишком большое")
 	default:
 		log.Printf("internal error: %v", err)
-		httputil.WriteAPIError(w, http.StatusInternalServerError,
+		httputil.WriteError(w, http.StatusInternalServerError,
 			httputil.CodeInternalError, "Внутренняя ошибка сервиса")
 	}
 }
 
+// toViolations разворачивает ошибку валидации в violations ответа: клиент
+// подсвечивает поля по field, поэтому в ответ уходят все непрошедшие сразу.
+func toViolations(invalid validation.Errors) []httputil.Violation {
+	violations := make([]httputil.Violation, 0, len(invalid))
+	for _, field := range invalid {
+		violations = append(violations, httputil.Violation{Field: field.Path, Message: field.Message})
+	}
+	return violations
+}
+
 func writeNotFound(w http.ResponseWriter, message string) {
-	httputil.WriteAPIError(w, http.StatusNotFound, httputil.CodeNotFound, message)
+	httputil.WriteError(w, http.StatusNotFound, httputil.CodeNotFound, message)
 }

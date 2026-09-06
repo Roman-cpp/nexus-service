@@ -40,7 +40,7 @@ func (b bookmarkBody) groupID() *bookmark.GroupID {
 func (h *BookmarkHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var body bookmarkBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		httputil.WriteError(w, http.StatusBadRequest, err)
+		httputil.WriteError(w, http.StatusBadRequest, httputil.CodeValidationError, err.Error())
 		return
 	}
 
@@ -57,7 +57,7 @@ func (h *BookmarkHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusCreated, httputil.Response{Data: b})
+	httputil.WriteData(w, http.StatusCreated, b)
 }
 
 func (h *BookmarkHandler) GetByID(w http.ResponseWriter, r *http.Request) {
@@ -70,7 +70,7 @@ func (h *BookmarkHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, b)
+	httputil.WriteData(w, http.StatusOK, b)
 }
 
 func (h *BookmarkHandler) List(w http.ResponseWriter, r *http.Request) {
@@ -90,15 +90,12 @@ func (h *BookmarkHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, httputil.PaginationResponse{
-		Data: result.Items,
-		Pagination: &httputil.Pagination{
-			Total:      result.Total,
-			Page:       result.Page,
-			Limit:      result.Limit,
-			TotalPages: result.TotalPages,
-		},
-	})
+	httputil.WritePagination(w, http.StatusOK, result.Items, &httputil.Pagination{
+		Total:      result.Total,
+		Page:       result.Page,
+		Limit:      result.Limit,
+		TotalPages: result.TotalPages,
+	}, nil)
 }
 
 func (h *BookmarkHandler) Update(w http.ResponseWriter, r *http.Request) {
@@ -106,7 +103,7 @@ func (h *BookmarkHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 	var body bookmarkBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		httputil.WriteError(w, http.StatusBadRequest, err)
+		httputil.WriteError(w, http.StatusBadRequest, httputil.CodeValidationError, err.Error())
 		return
 	}
 
@@ -123,7 +120,7 @@ func (h *BookmarkHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, b)
+	httputil.WriteData(w, http.StatusOK, b)
 }
 
 func (h *BookmarkHandler) Delete(w http.ResponseWriter, r *http.Request) {
@@ -143,7 +140,7 @@ func (h *BookmarkHandler) CreateGroup(w http.ResponseWriter, r *http.Request) {
 		Name string `json:"name"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		httputil.WriteError(w, http.StatusBadRequest, err)
+		httputil.WriteError(w, http.StatusBadRequest, httputil.CodeValidationError, err.Error())
 		return
 	}
 
@@ -154,7 +151,7 @@ func (h *BookmarkHandler) CreateGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusCreated, httputil.Response{Data: g})
+	httputil.WriteData(w, http.StatusCreated, g)
 }
 
 func (h *BookmarkHandler) GetGroupByID(w http.ResponseWriter, r *http.Request) {
@@ -167,7 +164,7 @@ func (h *BookmarkHandler) GetGroupByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, g)
+	httputil.WriteData(w, http.StatusOK, g)
 }
 
 func (h *BookmarkHandler) ListGroups(w http.ResponseWriter, r *http.Request) {
@@ -178,7 +175,7 @@ func (h *BookmarkHandler) ListGroups(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, httputil.Response{Data: groups})
+	httputil.WriteData(w, http.StatusOK, groups)
 }
 
 func (h *BookmarkHandler) UpdateGroup(w http.ResponseWriter, r *http.Request) {
@@ -188,7 +185,7 @@ func (h *BookmarkHandler) UpdateGroup(w http.ResponseWriter, r *http.Request) {
 		Name string `json:"name"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		httputil.WriteError(w, http.StatusBadRequest, err)
+		httputil.WriteError(w, http.StatusBadRequest, httputil.CodeValidationError, err.Error())
 		return
 	}
 
@@ -199,7 +196,7 @@ func (h *BookmarkHandler) UpdateGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, g)
+	httputil.WriteData(w, http.StatusOK, g)
 }
 
 func (h *BookmarkHandler) DeleteGroup(w http.ResponseWriter, r *http.Request) {
@@ -219,7 +216,7 @@ func (h *BookmarkHandler) CreateTag(w http.ResponseWriter, r *http.Request) {
 		Name string `json:"name"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		httputil.WriteError(w, http.StatusBadRequest, err)
+		httputil.WriteError(w, http.StatusBadRequest, httputil.CodeValidationError, err.Error())
 		return
 	}
 
@@ -230,7 +227,7 @@ func (h *BookmarkHandler) CreateTag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusCreated, httputil.Response{Data: t})
+	httputil.WriteData(w, http.StatusCreated, t)
 }
 
 func (h *BookmarkHandler) ListTags(w http.ResponseWriter, r *http.Request) {
@@ -241,7 +238,7 @@ func (h *BookmarkHandler) ListTags(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, httputil.Response{Data: tags})
+	httputil.WriteData(w, http.StatusOK, tags)
 }
 
 func (h *BookmarkHandler) DeleteTag(w http.ResponseWriter, r *http.Request) {
@@ -261,14 +258,14 @@ func bookmarkError(w http.ResponseWriter, err error) {
 	case errors.Is(err, bookmark.ErrNotFound),
 		errors.Is(err, bookmark.ErrGroupNotFound),
 		errors.Is(err, bookmark.ErrTagNotFound):
-		httputil.WriteError(w, http.StatusNotFound, err)
+		httputil.WriteError(w, http.StatusNotFound, httputil.CodeNotFound, err.Error())
 	case errors.Is(err, bookmark.ErrInvalidURL),
 		errors.Is(err, bookmark.ErrInvalidTitle),
 		errors.Is(err, bookmark.ErrInvalidName):
-		httputil.WriteError(w, http.StatusBadRequest, err)
+		httputil.WriteError(w, http.StatusBadRequest, httputil.CodeValidationError, err.Error())
 	case errors.Is(err, bookmark.ErrNameTaken):
-		httputil.WriteError(w, http.StatusConflict, err)
+		httputil.WriteError(w, http.StatusConflict, httputil.CodeConflict, err.Error())
 	default:
-		httputil.WriteError(w, http.StatusInternalServerError, err)
+		httputil.WriteError(w, http.StatusInternalServerError, httputil.CodeInternalError, err.Error())
 	}
 }

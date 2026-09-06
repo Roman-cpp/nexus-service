@@ -1,40 +1,40 @@
 package task
 
 import (
-	"fmt"
 	"strings"
 
 	"nexus/pkg/validation"
 )
 
-const (
-	titleMaxLen       = 200
-	descriptionMaxLen = 2000
-)
+// statusRule перечисление статусов для валидатора. Константу в тег validate
+// не подставить — параметры там литералы, поэтому то же перечисление стоит
+// в тегах Status у DTO ниже.
+const statusRule = "oneof=todo in_progress done"
 
 type CreateDTO struct {
-	Title       string
-	Description string
-	// Status nil — поле не передано, статус по умолчанию todo
-	Status *Status
+	Title       string `field:"title" validate:"required,max=200" msg:"required=Заголовок обязателен"`
+	Description string `field:"description" validate:"max=2000"`
+	// Status nil — поле не передано; Normalize подставит статус по умолчанию
+	Status *Status `field:"status" validate:"required,oneof=todo in_progress done"`
 }
 
 // UpdateDTO частичное обновление: nil — поле не передано и не меняется,
 // непустой указатель перезаписывает значение целиком. Пустая строка в
-// Description — это очистка описания, а не «не менять».
+// Description — это очистка описания, а не «не менять», поэтому omitnil,
+// а не omitempty: первый пропускает только nil, второй пропустил бы и
+// пустую строку.
 type UpdateDTO struct {
-	Title       *string
-	Description *string
-	Status      *Status
+	Title       *string `field:"title" validate:"omitnil,notblank,max=200" msg:"notblank=Заголовок обязателен"`
+	Description *string `field:"description" validate:"omitnil,max=2000"`
+	Status      *Status `field:"status" validate:"omitnil,oneof=todo in_progress done"`
 }
 
 // ParseStatus разбирает статус из тела запроса или query-параметра.
 func ParseStatus(raw string) (Status, error) {
-	s := Status(raw)
-	if !s.Valid() {
-		return "", statusError()
+	if err := validation.Var(raw, "status", statusRule); err != nil {
+		return "", err
 	}
-	return s, nil
+	return Status(raw), nil
 }
 
 // Normalize приводит поля к виду, в котором они хранятся: без управляющих
@@ -50,16 +50,7 @@ func (dto *CreateDTO) Normalize() {
 }
 
 func (dto CreateDTO) Validate() error {
-	if err := validateTitle(dto.Title); err != nil {
-		return err
-	}
-	if err := validateDescription(dto.Description); err != nil {
-		return err
-	}
-	if dto.Status == nil || !dto.Status.Valid() {
-		return statusError()
-	}
-	return nil
+	return validation.Struct(dto)
 }
 
 func (dto *UpdateDTO) Normalize() {
@@ -74,47 +65,13 @@ func (dto *UpdateDTO) Normalize() {
 }
 
 func (dto UpdateDTO) Validate() error {
+	// правило про несколько полей сразу тегом не выражается
 	if dto.Title == nil && dto.Description == nil && dto.Status == nil {
 		return validation.New("body", "Нужно передать хотя бы одно поле: title, description, status")
 	}
-	if dto.Title != nil {
-		if err := validateTitle(*dto.Title); err != nil {
-			return err
-		}
-	}
-	if dto.Description != nil {
-		if err := validateDescription(*dto.Description); err != nil {
-			return err
-		}
-	}
-	if dto.Status != nil && !dto.Status.Valid() {
-		return statusError()
-	}
-	return nil
+	return validation.Struct(dto)
 }
 
 func normalizeText(s string) string {
 	return strings.TrimSpace(validation.StripControl(s))
-}
-
-func validateTitle(title string) error {
-	switch n := validation.Length(title); {
-	case n == 0:
-		return validation.New("title", "Заголовок обязателен")
-	case n > titleMaxLen:
-		return validation.New("title", fmt.Sprintf("Максимум %d символов", titleMaxLen))
-	}
-	return nil
-}
-
-func validateDescription(description string) error {
-	if validation.Length(description) > descriptionMaxLen {
-		return validation.New("description", fmt.Sprintf("Максимум %d символов", descriptionMaxLen))
-	}
-	return nil
-}
-
-func statusError() error {
-	return validation.New("status", fmt.Sprintf("Допустимые значения: %s, %s, %s",
-		StatusTodo, StatusInProgress, StatusDone))
 }

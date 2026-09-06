@@ -3,7 +3,6 @@ package calendar
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	"nexus/pkg/validation"
 )
@@ -13,7 +12,6 @@ const (
 	minDate    = "1970-01-01"
 	maxDate    = "2999-12-31"
 
-	textMaxLen = 2000
 	// maxRangeDays защита от выгрузки всей истории одним запросом
 	maxRangeDays = 366
 )
@@ -21,7 +19,7 @@ const (
 // UpsertDTO тело сохранения замечания. Пустой текст не трактуется как удаление:
 // на пустом поле фронт сам зовет DELETE.
 type UpsertDTO struct {
-	Text string
+	Text string `field:"text" validate:"required,max=2000" msg:"required=Текст замечания обязателен"`
 }
 
 // Normalize вырезает управляющие символы, но сохраняет переводы строк:
@@ -31,13 +29,7 @@ func (dto *UpsertDTO) Normalize() {
 }
 
 func (dto UpsertDTO) Validate() error {
-	switch n := validation.Length(dto.Text); {
-	case n == 0:
-		return validation.New("text", "Текст замечания обязателен")
-	case n > textMaxLen:
-		return validation.New("text", fmt.Sprintf("Максимум %d символов", textMaxLen))
-	}
-	return nil
+	return validation.Struct(dto)
 }
 
 // ParseDate разбирает календарную дату строго в формате YYYY-MM-DD.
@@ -48,11 +40,11 @@ func ParseDate(path, raw string) (Date, error) {
 		return "", validation.New(path, "Параметр обязателен")
 	}
 
-	// Parse требует нулей в разрядах, поэтому 2026-8-2 и 02.08.2026 отсеиваются
-	// здесь же, а 2026-02-30 — как несуществующий день месяца
-	t, err := time.Parse(dateLayout, raw)
-	if err != nil || t.Format(dateLayout) != raw {
-		return "", validation.New(path, "Ожидается дата в формате YYYY-MM-DD")
+	// datetime разбирает значение через time.Parse, а тот требует нулей
+	// в разрядах: 2026-8-2 и 02.08.2026 отсеиваются здесь же, а 2026-02-30 —
+	// как несуществующий день месяца
+	if err := validation.Var(raw, path, "datetime="+dateLayout); err != nil {
+		return "", err
 	}
 	// сравнение строк: у ISO-дат лексикографический порядок совпадает с хронологическим
 	if raw < minDate || raw > maxDate {

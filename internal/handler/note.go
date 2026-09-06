@@ -44,7 +44,7 @@ func (h *NoteHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusCreated, httputil.Response{Data: n})
+	httputil.WriteData(w, http.StatusCreated, n)
 }
 
 func (h *NoteHandler) GetByID(w http.ResponseWriter, r *http.Request) {
@@ -61,7 +61,7 @@ func (h *NoteHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, httputil.Response{Data: n})
+	httputil.WriteData(w, http.StatusOK, n)
 }
 
 func (h *NoteHandler) List(w http.ResponseWriter, r *http.Request) {
@@ -81,15 +81,12 @@ func (h *NoteHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, httputil.PaginationResponse{
-		Data: result.Items,
-		Pagination: &httputil.Pagination{
-			Total:      result.Total,
-			Page:       result.Page,
-			Limit:      result.Limit,
-			TotalPages: result.TotalPages,
-		},
-	})
+	httputil.WritePagination(w, http.StatusOK, result.Items, &httputil.Pagination{
+		Total:      result.Total,
+		Page:       result.Page,
+		Limit:      result.Limit,
+		TotalPages: result.TotalPages,
+	}, nil)
 }
 
 func (h *NoteHandler) Update(w http.ResponseWriter, r *http.Request) {
@@ -115,7 +112,7 @@ func (h *NoteHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, httputil.Response{Data: n})
+	httputil.WriteData(w, http.StatusOK, n)
 }
 
 func (h *NoteHandler) Delete(w http.ResponseWriter, r *http.Request) {
@@ -150,7 +147,7 @@ func (h *NoteHandler) Share(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, httputil.Response{Data: n})
+	httputil.WriteData(w, http.StatusOK, n)
 }
 
 func (h *NoteHandler) Unshare(w http.ResponseWriter, r *http.Request) {
@@ -194,7 +191,7 @@ func (h *NoteHandler) GetPublic(w http.ResponseWriter, r *http.Request) {
 	// а не долгоживущий кеш
 	w.Header().Set("Cache-Control", "no-cache")
 
-	httputil.WriteJSON(w, http.StatusOK, httputil.Response{Data: n})
+	httputil.WriteData(w, http.StatusOK, n)
 }
 
 func noteError(w http.ResponseWriter, err error) {

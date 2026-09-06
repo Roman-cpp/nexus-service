@@ -27,7 +27,7 @@ func (h *ClipboardHandler) Create(w http.ResponseWriter, r *http.Request) {
 		Message string `json:"message"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		httputil.WriteError(w, http.StatusBadRequest, err)
+		httputil.WriteError(w, http.StatusBadRequest, httputil.CodeValidationError, err.Error())
 		return
 	}
 
@@ -38,7 +38,7 @@ func (h *ClipboardHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusCreated, httputil.Response{Data: c})
+	httputil.WriteData(w, http.StatusCreated, c)
 }
 
 func (h *ClipboardHandler) GetByID(w http.ResponseWriter, r *http.Request) {
@@ -51,7 +51,7 @@ func (h *ClipboardHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, c)
+	httputil.WriteData(w, http.StatusOK, c)
 }
 
 func (h *ClipboardHandler) List(w http.ResponseWriter, r *http.Request) {
@@ -67,15 +67,12 @@ func (h *ClipboardHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, httputil.PaginationResponse{
-		Data: result.Items,
-		Pagination: &httputil.Pagination{
-			Total:      result.Total,
-			Page:       result.Page,
-			Limit:      result.Limit,
-			TotalPages: result.TotalPages,
-		},
-	})
+	httputil.WritePagination(w, http.StatusOK, result.Items, &httputil.Pagination{
+		Total:      result.Total,
+		Page:       result.Page,
+		Limit:      result.Limit,
+		TotalPages: result.TotalPages,
+	}, nil)
 }
 
 func (h *ClipboardHandler) Update(w http.ResponseWriter, r *http.Request) {
@@ -85,7 +82,7 @@ func (h *ClipboardHandler) Update(w http.ResponseWriter, r *http.Request) {
 		Message string `json:"message"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		httputil.WriteError(w, http.StatusBadRequest, err)
+		httputil.WriteError(w, http.StatusBadRequest, httputil.CodeValidationError, err.Error())
 		return
 	}
 
@@ -96,7 +93,7 @@ func (h *ClipboardHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, c)
+	httputil.WriteData(w, http.StatusOK, c)
 }
 
 func (h *ClipboardHandler) Delete(w http.ResponseWriter, r *http.Request) {
@@ -114,11 +111,11 @@ func (h *ClipboardHandler) Delete(w http.ResponseWriter, r *http.Request) {
 func clipboardError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, clipboard.ErrNotFound):
-		httputil.WriteError(w, http.StatusNotFound, err)
+		httputil.WriteError(w, http.StatusNotFound, httputil.CodeNotFound, err.Error())
 	case errors.Is(err, clipboard.ErrInvalidMessage):
-		httputil.WriteError(w, http.StatusBadRequest, err)
+		httputil.WriteError(w, http.StatusBadRequest, httputil.CodeValidationError, err.Error())
 	default:
-		httputil.WriteError(w, http.StatusInternalServerError, err)
+		httputil.WriteError(w, http.StatusInternalServerError, httputil.CodeInternalError, err.Error())
 	}
 }
 

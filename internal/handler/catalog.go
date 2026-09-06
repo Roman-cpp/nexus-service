@@ -3,7 +3,6 @@ package handler
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -27,7 +26,7 @@ func (h *CatalogHandler) Create(w http.ResponseWriter, r *http.Request) {
 		ParentID *string `json:"parent_id"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		httputil.WriteError(w, http.StatusBadRequest, err)
+		httputil.WriteError(w, http.StatusBadRequest, httputil.CodeValidationError, err.Error())
 		return
 	}
 
@@ -41,7 +40,7 @@ func (h *CatalogHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusCreated, httputil.Response{Data: c})
+	httputil.WriteData(w, http.StatusCreated, c)
 }
 
 func (h *CatalogHandler) GetByID(w http.ResponseWriter, r *http.Request) {
@@ -54,7 +53,7 @@ func (h *CatalogHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, c)
+	httputil.WriteData(w, http.StatusOK, c)
 }
 
 func (h *CatalogHandler) ListByParent(w http.ResponseWriter, r *http.Request) {
@@ -71,7 +70,7 @@ func (h *CatalogHandler) ListByParent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, httputil.Response{Data: catalogs})
+	httputil.WriteData(w, http.StatusOK, catalogs)
 }
 
 func (h *CatalogHandler) Update(w http.ResponseWriter, r *http.Request) {
@@ -82,7 +81,7 @@ func (h *CatalogHandler) Update(w http.ResponseWriter, r *http.Request) {
 		ParentID json.RawMessage `json:"parent_id"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		httputil.WriteError(w, http.StatusBadRequest, err)
+		httputil.WriteError(w, http.StatusBadRequest, httputil.CodeValidationError, err.Error())
 		return
 	}
 
@@ -97,8 +96,8 @@ func (h *CatalogHandler) Update(w http.ResponseWriter, r *http.Request) {
 		if string(body.ParentID) != "null" {
 			var raw string
 			if err := json.Unmarshal(body.ParentID, &raw); err != nil || raw == "" {
-				httputil.WriteError(w, http.StatusBadRequest,
-					fmt.Errorf("invalid parent_id: expected id string or null"))
+				httputil.WriteError(w, http.StatusBadRequest, httputil.CodeValidationError,
+					"invalid parent_id: expected id string or null")
 				return
 			}
 			parentID := catalog.CatalogID(raw)
@@ -113,7 +112,7 @@ func (h *CatalogHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, c)
+	httputil.WriteData(w, http.StatusOK, c)
 }
 
 func (h *CatalogHandler) Delete(w http.ResponseWriter, r *http.Request) {
@@ -139,16 +138,16 @@ func parentIDParam(v *string) *catalog.CatalogID {
 func catalogError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, catalog.ErrNotFound):
-		httputil.WriteError(w, http.StatusNotFound, err)
+		httputil.WriteError(w, http.StatusNotFound, httputil.CodeNotFound, err.Error())
 	case errors.Is(err, catalog.ErrInvalidName),
 		errors.Is(err, catalog.ErrCyclicParent),
 		errors.Is(err, catalog.ErrEmptyUpdate):
-		httputil.WriteError(w, http.StatusBadRequest, err)
+		httputil.WriteError(w, http.StatusBadRequest, httputil.CodeValidationError, err.Error())
 	case errors.Is(err, catalog.ErrNameTaken):
-		httputil.WriteError(w, http.StatusConflict, err)
+		httputil.WriteError(w, http.StatusConflict, httputil.CodeConflict, err.Error())
 	case errors.Is(err, catalog.ErrCatalogNotEmpty):
-		httputil.WriteError(w, http.StatusConflict, err)
+		httputil.WriteError(w, http.StatusConflict, httputil.CodeConflict, err.Error())
 	default:
-		httputil.WriteError(w, http.StatusInternalServerError, err)
+		httputil.WriteError(w, http.StatusInternalServerError, httputil.CodeInternalError, err.Error())
 	}
 }

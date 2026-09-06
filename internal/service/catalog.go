@@ -17,9 +17,9 @@ func NewCatalogService(repo catalog.Repository) *CatalogService {
 }
 
 func (s *CatalogService) Create(ctx context.Context, ownerID string, dto *catalog.CreateDTO) (*catalog.Catalog, error) {
-	name := strings.TrimSpace(dto.Name)
-	if name == "" {
-		return nil, catalog.ErrInvalidName
+	dto.Normalize()
+	if err := dto.Validate(); err != nil {
+		return nil, err
 	}
 
 	if dto.ParentID != nil {
@@ -28,11 +28,11 @@ func (s *CatalogService) Create(ctx context.Context, ownerID string, dto *catalo
 		}
 	}
 
-	if err := s.ensureNameFree(ctx, ownerID, dto.ParentID, name, ""); err != nil {
+	if err := s.ensureNameFree(ctx, ownerID, dto.ParentID, dto.Name, ""); err != nil {
 		return nil, err
 	}
 
-	c := catalog.NewCatalog(ownerID, name, dto.ParentID)
+	c := catalog.NewCatalog(ownerID, dto.Name, dto.ParentID)
 	if err := s.repo.Create(ctx, c); err != nil {
 		return nil, err
 	}
@@ -51,8 +51,9 @@ func (s *CatalogService) ListByParent(ctx context.Context, ownerID string, paren
 // Поддерево не перекладывается: подкаталоги и файлы держат ссылку на
 // родителя по идентификатору, поэтому едут следом за одной изменённой строкой.
 func (s *CatalogService) Update(ctx context.Context, ownerID string, id catalog.CatalogID, dto *catalog.UpdateDTO) (*catalog.Catalog, error) {
-	if dto.Name == nil && !dto.Move {
-		return nil, catalog.ErrEmptyUpdate
+	dto.Normalize()
+	if err := dto.Validate(); err != nil {
+		return nil, err
 	}
 
 	c, err := s.repo.GetByID(ctx, ownerID, id)
@@ -62,10 +63,7 @@ func (s *CatalogService) Update(ctx context.Context, ownerID string, id catalog.
 
 	name := c.Name
 	if dto.Name != nil {
-		name = strings.TrimSpace(*dto.Name)
-		if name == "" {
-			return nil, catalog.ErrInvalidName
-		}
+		name = *dto.Name
 	}
 
 	parentID := c.ParentID

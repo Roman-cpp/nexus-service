@@ -1,6 +1,7 @@
 package fileshare
 
 import (
+	"errors"
 	"io"
 	"strings"
 	"time"
@@ -11,11 +12,8 @@ import (
 
 const MaxFileSize = 100 << 20 // 100 MB
 
-// MaxFileNameLen предел имени файла в большинстве ФС (в символах, не в байтах)
-const MaxFileNameLen = 255
-
 type UploadDTO struct {
-	FileName     string
+	FileName     string `field:"file_name" validate:"required"`
 	ContentType  string
 	Size         int64
 	Reader       io.Reader
@@ -25,8 +23,8 @@ type UploadDTO struct {
 }
 
 func (d *UploadDTO) Validate() error {
-	if d.FileName == "" {
-		return ErrInvalidFileName
+	if err := validation.Struct(d); err != nil {
+		return nameError(err)
 	}
 	// Нулевой размер разрешён: файл может быть создан пустым прямо в
 	// приложении и наполнен позже через UpdateContent.
@@ -70,8 +68,13 @@ func (d *UpdateContentDTO) Validate() error {
 // в другой каталог. Содержимое файла не трогается — на диске оно лежит под
 // идентификатором записи, а FileName нужен только для отдачи клиенту.
 type UpdateDTO struct {
-	// FileName nil — имя не меняется
-	FileName *string
+	// FileName nil — имя не меняется (omitnil, а не omitempty: пустое имя
+	// передали осознанно, и это ошибка; required у указателя проверяет сам
+	// указатель, поэтому пустую строку ловит notblank). max — предел имени файла в
+	// большинстве ФС, в символах, а не в байтах. filename запрещает
+	// разделители пути: они увели бы файл из своей директории при отдаче
+	// и ломают имя в заголовке Content-Disposition
+	FileName *string `field:"file_name" validate:"omitnil,notblank,max=255,filename"`
 	// Move true — файл переезжает в CatalogID; CatalogID при этом nil
 	// означает корень хранилища
 	Move      bool
@@ -87,23 +90,22 @@ func (d *UpdateDTO) Normalize() {
 }
 
 func (d *UpdateDTO) Validate() error {
+	// правило про несколько полей сразу тегом не выражается
 	if d.FileName == nil && !d.Move {
 		return ErrEmptyUpdate
 	}
-	if d.FileName == nil {
-		return nil
-	}
+	return nameError(validation.Struct(d))
+}
 
-	name := *d.FileName
-	if name == "" || validation.Length(name) > MaxFileNameLen {
-		return ErrInvalidFileName
+// nameError переводит ошибку валидации в доменную: обработчик файлов
+// разбирает sentinel-ошибки, а не details полей. Тегами проверяется только
+// имя, поэтому любая ошибка — про него.
+func nameError(err error) error {
+	var fields validation.Errors
+	if !errors.As(err, &fields) {
+		return err
 	}
-	// разделители пути увели бы файл из своей директории при отдаче
-	// и ломают имя в заголовке Content-Disposition
-	if strings.ContainsAny(name, `/\`) || name == "." || name == ".." {
-		return ErrInvalidFileName
-	}
-	return nil
+	return ErrInvalidFileName
 }
 
 type DownloadResult struct {

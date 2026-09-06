@@ -30,13 +30,13 @@ func NewFileShareHandler(svc fileshare.Service) *FileShareHandler {
 
 func (h *FileShareHandler) Upload(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseMultipartForm(fileshare.MaxFileSize); err != nil {
-		httputil.WriteError(w, http.StatusBadRequest, err)
+		httputil.WriteError(w, http.StatusBadRequest, httputil.CodeValidationError, err.Error())
 		return
 	}
 
 	file, header, err := r.FormFile("file")
 	if err != nil {
-		httputil.WriteError(w, http.StatusBadRequest, err)
+		httputil.WriteError(w, http.StatusBadRequest, httputil.CodeValidationError, err.Error())
 		return
 	}
 	defer file.Close()
@@ -56,7 +56,7 @@ func (h *FileShareHandler) Upload(w http.ResponseWriter, r *http.Request) {
 	if v := r.FormValue("expires_at"); v != "" {
 		t, err := time.Parse(time.RFC3339, v)
 		if err != nil {
-			httputil.WriteError(w, http.StatusBadRequest, fmt.Errorf("invalid expires_at: use RFC3339 format"))
+			httputil.WriteError(w, http.StatusBadRequest, httputil.CodeValidationError, "invalid expires_at: use RFC3339 format")
 			return
 		}
 		dto.ExpiresAt = &t
@@ -65,7 +65,7 @@ func (h *FileShareHandler) Upload(w http.ResponseWriter, r *http.Request) {
 	if v := r.FormValue("max_downloads"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n <= 0 {
-			httputil.WriteError(w, http.StatusBadRequest, fmt.Errorf("invalid max_downloads"))
+			httputil.WriteError(w, http.StatusBadRequest, httputil.CodeValidationError, "invalid max_downloads")
 			return
 		}
 		dto.MaxDownloads = &n
@@ -78,7 +78,7 @@ func (h *FileShareHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusCreated, httputil.Response{Data: f})
+	httputil.WriteData(w, http.StatusCreated, f)
 }
 
 func (h *FileShareHandler) Download(w http.ResponseWriter, r *http.Request) {
@@ -188,7 +188,7 @@ func (h *FileShareHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, httputil.Response{Data: f})
+	httputil.WriteData(w, http.StatusOK, f)
 }
 
 func (h *FileShareHandler) List(w http.ResponseWriter, r *http.Request) {
@@ -210,15 +210,12 @@ func (h *FileShareHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, httputil.PaginationResponse{
-		Data: result.Items,
-		Pagination: &httputil.Pagination{
-			Total:      result.Total,
-			Page:       result.Page,
-			Limit:      result.Limit,
-			TotalPages: result.TotalPages,
-		},
-	})
+	httputil.WritePagination(w, http.StatusOK, result.Items, &httputil.Pagination{
+		Total:      result.Total,
+		Page:       result.Page,
+		Limit:      result.Limit,
+		TotalPages: result.TotalPages,
+	}, nil)
 }
 
 // fileSharePatchBody тело PATCH: переименование и перенос.
@@ -235,7 +232,7 @@ func (h *FileShareHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 	var body fileSharePatchBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		httputil.WriteError(w, http.StatusBadRequest, err)
+		httputil.WriteError(w, http.StatusBadRequest, httputil.CodeValidationError, err.Error())
 		return
 	}
 
@@ -246,8 +243,8 @@ func (h *FileShareHandler) Update(w http.ResponseWriter, r *http.Request) {
 		if string(body.CatalogID) != "null" {
 			var raw string
 			if err := json.Unmarshal(body.CatalogID, &raw); err != nil || raw == "" {
-				httputil.WriteError(w, http.StatusBadRequest,
-					fmt.Errorf("invalid catalog_id: expected id string or null"))
+				httputil.WriteError(w, http.StatusBadRequest, httputil.CodeValidationError,
+					"invalid catalog_id: expected id string or null")
 				return
 			}
 			catalogID := catalog.CatalogID(raw)
@@ -262,7 +259,7 @@ func (h *FileShareHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, httputil.Response{Data: f})
+	httputil.WriteData(w, http.StatusOK, f)
 }
 
 // UpdateContent заменяет содержимое файла. Тело запроса — сами байты, без
@@ -298,7 +295,7 @@ func (h *FileShareHandler) UpdateContent(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, httputil.Response{Data: f})
+	httputil.WriteData(w, http.StatusOK, f)
 }
 
 func (h *FileShareHandler) Delete(w http.ResponseWriter, r *http.Request) {
@@ -316,25 +313,25 @@ func (h *FileShareHandler) Delete(w http.ResponseWriter, r *http.Request) {
 func fileshareError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, fileshare.ErrNotFound):
-		httputil.WriteError(w, http.StatusNotFound, err)
+		httputil.WriteError(w, http.StatusNotFound, httputil.CodeNotFound, err.Error())
 	// каталог-получатель не найден или чужой: снаружи это тот же «нет такого»
 	case errors.Is(err, catalog.ErrNotFound):
-		httputil.WriteError(w, http.StatusNotFound, err)
+		httputil.WriteError(w, http.StatusNotFound, httputil.CodeNotFound, err.Error())
 	case errors.Is(err, fileshare.ErrEmptyUpdate):
-		httputil.WriteError(w, http.StatusBadRequest, err)
+		httputil.WriteError(w, http.StatusBadRequest, httputil.CodeValidationError, err.Error())
 	case errors.Is(err, fileshare.ErrExpired):
-		httputil.WriteError(w, http.StatusGone, err)
+		httputil.WriteError(w, http.StatusGone, httputil.CodeGone, err.Error())
 	case errors.Is(err, fileshare.ErrDownloadLimitReached):
-		httputil.WriteError(w, http.StatusForbidden, err)
+		httputil.WriteError(w, http.StatusForbidden, httputil.CodeForbidden, err.Error())
 	case errors.Is(err, fileshare.ErrFileTooLarge):
-		httputil.WriteError(w, http.StatusRequestEntityTooLarge, err)
+		httputil.WriteError(w, http.StatusRequestEntityTooLarge, httputil.CodePayloadTooLarge, err.Error())
 	case errors.Is(err, fileshare.ErrEmptyFile):
-		httputil.WriteError(w, http.StatusBadRequest, err)
+		httputil.WriteError(w, http.StatusBadRequest, httputil.CodeValidationError, err.Error())
 	case errors.Is(err, fileshare.ErrInvalidFileName):
-		httputil.WriteError(w, http.StatusBadRequest, err)
+		httputil.WriteError(w, http.StatusBadRequest, httputil.CodeValidationError, err.Error())
 	case errors.Is(err, fileshare.ErrPreviewUnsupported):
-		httputil.WriteError(w, http.StatusUnsupportedMediaType, err)
+		httputil.WriteError(w, http.StatusUnsupportedMediaType, httputil.CodeUnsupportedMediaType, err.Error())
 	default:
-		httputil.WriteError(w, http.StatusInternalServerError, err)
+		httputil.WriteError(w, http.StatusInternalServerError, httputil.CodeInternalError, err.Error())
 	}
 }

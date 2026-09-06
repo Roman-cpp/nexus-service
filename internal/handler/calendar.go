@@ -36,7 +36,7 @@ func (h *CalendarHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, httputil.Response{Data: notes})
+	httputil.WriteData(w, http.StatusOK, notes)
 }
 
 func (h *CalendarHandler) GetByDate(w http.ResponseWriter, r *http.Request) {
@@ -53,7 +53,7 @@ func (h *CalendarHandler) GetByDate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, httputil.Response{Data: n})
+	httputil.WriteData(w, http.StatusOK, n)
 }
 
 // Upsert сохраняет замечание дня: 200 и при создании, и при обновлении.
@@ -80,7 +80,7 @@ func (h *CalendarHandler) Upsert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, httputil.Response{Data: n})
+	httputil.WriteData(w, http.StatusOK, n)
 }
 
 func (h *CalendarHandler) Delete(w http.ResponseWriter, r *http.Request) {

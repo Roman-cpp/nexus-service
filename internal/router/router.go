@@ -35,6 +35,7 @@ func New(
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
 	r.Use(metricsMiddleware)
+	r.Use(ownermw.RequestID)
 
 	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

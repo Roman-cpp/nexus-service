@@ -19,7 +19,7 @@ func RequireOwner(next http.Handler) http.Handler {
 		if ownerID == "" {
 			// строго 401: на нем фронтовый интерцептор делает POST /auth/refresh
 			// и повторяет запрос; на 403 автопродление сессии не сработает
-			httputil.WriteAPIError(w, http.StatusUnauthorized,
+			httputil.WriteError(w, http.StatusUnauthorized,
 				httputil.CodeUnauthorized, "Требуется авторизация")
 			return
 		}

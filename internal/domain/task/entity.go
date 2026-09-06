@@ -12,21 +12,14 @@ type TaskID string
 // Status статус задачи
 type Status string
 
+// Статусы проверяются валидатором по тегу oneof у DTO (см. statusRule):
+// сравнение точное, без нормализации регистра — "DONE" не статус, а ошибка
+// ввода. Новый статус нужно добавить и в теги.
 const (
 	StatusTodo       Status = "todo"
 	StatusInProgress Status = "in_progress"
 	StatusDone       Status = "done"
 )
-
-// Valid проверяет статус. Сравнение точное, без нормализации регистра:
-// "DONE" — не статус, а ошибка ввода.
-func (s Status) Valid() bool {
-	switch s {
-	case StatusTodo, StatusInProgress, StatusDone:
-		return true
-	}
-	return false
-}
 
 // Task задача пользователя (агрегат).
 // OwnerID в payload не уходит: владелец всегда берется из сессии.

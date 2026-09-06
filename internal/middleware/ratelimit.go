@@ -3,6 +3,7 @@ package middleware
 import (
 	"math"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -30,7 +31,10 @@ func RateLimitByOwner(perMinute int) func(http.Handler) http.Handler {
 
 			ownerID, _ := OwnerID(r.Context())
 			if !limiter.allow(ownerID) {
-				httputil.WriteAPIError(w, http.StatusTooManyRequests,
+				// обязателен для 429 (см. response-format.md, §5): ведро
+				// восстанавливает токен не быстрее, чем за retryAfter секунд
+				w.Header().Set("Retry-After", strconv.Itoa(limiter.retryAfter))
+				httputil.WriteError(w, http.StatusTooManyRequests,
 					httputil.CodeRateLimited, "Слишком много запросов, попробуйте позже")
 				return
 			}
@@ -60,14 +64,20 @@ type ownerLimiter struct {
 	burst     float64 // размер ведра — весь минутный лимит
 	refill    float64 // токенов в секунду
 	lastSweep time.Time
+	// retryAfter секунд до восстановления одного токена — значение
+	// заголовка Retry-After на 429, округленное вверх: раньше этого срока
+	// повтор гарантированно снова получит отказ.
+	retryAfter int
 }
 
 func newOwnerLimiter(perMinute int) *ownerLimiter {
+	refill := float64(perMinute) / 60
 	return &ownerLimiter{
-		buckets:   make(map[string]*ownerBucket),
-		burst:     float64(perMinute),
-		refill:    float64(perMinute) / 60,
-		lastSweep: time.Now(),
+		buckets:    make(map[string]*ownerBucket),
+		burst:      float64(perMinute),
+		refill:     refill,
+		lastSweep:  time.Now(),
+		retryAfter: int(math.Ceil(1 / refill)),
 	}
 }
 

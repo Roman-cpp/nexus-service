@@ -1,29 +1,24 @@
 package note
 
 import (
-	"fmt"
 	"strings"
 
 	"nexus/pkg/validation"
 )
 
-const (
-	titleMaxLen   = 200
-	contentMaxLen = 100000
-)
-
 // CreateDTO оба поля опциональны: отсутствующее трактуется как пустая строка.
 type CreateDTO struct {
-	Title   string
-	Content string
+	Title   string `field:"title" validate:"max=200"`
+	Content string `field:"content" validate:"max=100000"`
 }
 
 // UpdateDTO частичное обновление: nil — поле не передано и не меняется,
 // непустой указатель перезаписывает значение целиком. Пустая строка в Title —
-// это очистка заголовка, а не «не менять».
+// это очистка заголовка, а не «не менять», поэтому omitnil, а не omitempty:
+// первый пропускает только nil, второй пропустил бы и пустую строку.
 type UpdateDTO struct {
-	Title   *string
-	Content *string
+	Title   *string `field:"title" validate:"omitnil,max=200"`
+	Content *string `field:"content" validate:"omitnil,max=100000"`
 }
 
 // Normalize приводит поля к виду, в котором они хранятся. Заголовок тримится,
@@ -35,10 +30,7 @@ func (dto *CreateDTO) Normalize() {
 }
 
 func (dto CreateDTO) Validate() error {
-	if err := validateTitle(dto.Title); err != nil {
-		return err
-	}
-	return validateContent(dto.Content)
+	return validation.Struct(dto)
 }
 
 func (dto *UpdateDTO) Normalize() {
@@ -53,18 +45,11 @@ func (dto *UpdateDTO) Normalize() {
 }
 
 func (dto UpdateDTO) Validate() error {
+	// правило про несколько полей сразу тегом не выражается
 	if dto.Title == nil && dto.Content == nil {
 		return validation.New("body", "Нужно передать хотя бы одно поле: title, content")
 	}
-	if dto.Title != nil {
-		if err := validateTitle(*dto.Title); err != nil {
-			return err
-		}
-	}
-	if dto.Content != nil {
-		return validateContent(*dto.Content)
-	}
-	return nil
+	return validation.Struct(dto)
 }
 
 func normalizeTitle(title string) string {
@@ -73,18 +58,4 @@ func normalizeTitle(title string) string {
 
 func normalizeContent(content string) string {
 	return validation.StripControl(content)
-}
-
-func validateTitle(title string) error {
-	if validation.Length(title) > titleMaxLen {
-		return validation.New("title", fmt.Sprintf("Максимум %d символов", titleMaxLen))
-	}
-	return nil
-}
-
-func validateContent(content string) error {
-	if validation.Length(content) > contentMaxLen {
-		return validation.New("content", fmt.Sprintf("Максимум %d символов", contentMaxLen))
-	}
-	return nil
 }
