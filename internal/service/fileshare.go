@@ -1,10 +1,12 @@
 package service
 
 import (
+	"archive/zip"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"nexus/internal/domain/catalog"
@@ -77,6 +79,126 @@ func (s *FileShareService) Download(ctx context.Context, token fileshare.Token) 
 		Size:        f.Size,
 		Reader:      reader,
 	}, nil
+}
+
+// DownloadAll собирает все файлы владельца в ZIP и пишет его прямо в w —
+// потоково, файл за файлом, без буферизации архива целиком. Экспирация и
+// лимит скачиваний — свойства публичной ссылки на конкретный файл, к
+// собственному экспорту владельца отношения не имеют, поэтому здесь не
+// проверяются и счётчик скачиваний не растёт.
+//
+// Каталоги на диске не существуют (см. StoragePath = ID файла), поэтому
+// путь внутри архива строится из дерева каталогов в БД, а не из файловой
+// системы. Файл, который не удалось прочитать (запись есть, а на диске
+// пусто), пропускается — так один битый файл не рушит скачивание всего
+// остального; ошибка записи в сам архив (w недоступен) прерывает архивацию.
+func (s *FileShareService) DownloadAll(ctx context.Context, ownerID string, w io.Writer) error {
+	files, err := s.repo.ListAllByOwner(ctx, ownerID)
+	if err != nil {
+		return err
+	}
+
+	zw := zip.NewWriter(w)
+
+	pathCache := map[catalog.CatalogID]string{}
+	usedPaths := map[string]int{}
+
+	for _, f := range files {
+		dir, err := s.catalogZipPath(ctx, ownerID, f.CatalogID, pathCache)
+		if err != nil {
+			continue
+		}
+
+		reader, err := s.storage.Get(ctx, f.StoragePath)
+		if err != nil {
+			continue
+		}
+
+		entry, err := zw.CreateHeader(&zip.FileHeader{
+			Name:     uniqueZipEntryName(dir, f.FileName, usedPaths),
+			Method:   zip.Deflate,
+			Modified: f.ContentUpdatedAt,
+		})
+		if err != nil {
+			reader.Close()
+			continue
+		}
+
+		_, copyErr := io.Copy(entry, reader)
+		reader.Close()
+		if copyErr != nil {
+			zw.Close()
+			return copyErr
+		}
+	}
+
+	return zw.Close()
+}
+
+// catalogZipPath строит путь до каталога внутри архива, поднимаясь по
+// ParentID до корня, и кеширует результат: файлы одного каталога не должны
+// заново вычитывать всю цепочку родителей.
+func (s *FileShareService) catalogZipPath(ctx context.Context, ownerID string, catalogID *catalog.CatalogID, cache map[catalog.CatalogID]string) (string, error) {
+	if catalogID == nil {
+		return "", nil
+	}
+	if p, ok := cache[*catalogID]; ok {
+		return p, nil
+	}
+
+	c, err := s.catalogRepo.GetByID(ctx, ownerID, *catalogID)
+	if err != nil {
+		return "", err
+	}
+
+	parentPath, err := s.catalogZipPath(ctx, ownerID, c.ParentID, cache)
+	if err != nil {
+		return "", err
+	}
+
+	full := sanitizeZipSegment(c.Name)
+	if parentPath != "" {
+		full = parentPath + "/" + full
+	}
+	cache[*catalogID] = full
+	return full, nil
+}
+
+// sanitizeZipSegment защищает архив от каталога с «опасным» именем: имя
+// файла (в отличие от имени каталога) уже проверено validate:"filename" и
+// не содержит разделителей пути, а вот имя каталога — нет.
+func sanitizeZipSegment(name string) string {
+	name = strings.NewReplacer("/", "_", "\\", "_").Replace(name)
+	name = strings.Trim(name, ". ")
+	if name == "" {
+		return "_"
+	}
+	return name
+}
+
+// uniqueZipEntryName добавляет « (2)», « (3)» и т.д., если в одном каталоге
+// уже встречалось это имя файла: в отличие от файловой системы, БД не
+// запрещает тёзок в одной папке, а совпадение путей внутри ZIP при
+// распаковке тихо стёрло бы один из файлов.
+func uniqueZipEntryName(dir, fileName string, used map[string]int) string {
+	key := dir + "/" + fileName
+	used[key]++
+
+	name := fileName
+	if n := used[key]; n > 1 {
+		ext := ""
+		base := fileName
+		if i := strings.LastIndex(fileName, "."); i > 0 {
+			ext = fileName[i:]
+			base = fileName[:i]
+		}
+		name = fmt.Sprintf("%s (%d)%s", base, n, ext)
+	}
+
+	if dir == "" {
+		return name
+	}
+	return dir + "/" + name
 }
 
 // Preview отличается от Download ровно двумя вещами: не инкрементит счётчик

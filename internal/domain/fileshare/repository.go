@@ -17,6 +17,9 @@ type Repository interface {
 	GetByID(ctx context.Context, ownerID string, id FileShareID) (*FileShare, error)
 	GetByToken(ctx context.Context, token Token) (*FileShare, error)
 	List(ctx context.Context, ownerID string, filter Filter, p pagination.Params) (*pagination.Result[*FileShare], error)
+	// ListAllByOwner — все файлы владельца во всех каталогах разом, без
+	// пагинации: нужно для архивации всего хранилища в один ZIP.
+	ListAllByOwner(ctx context.Context, ownerID string) ([]*FileShare, error)
 	// Update меняет только метаданные записи: имя и каталог
 	Update(ctx context.Context, f *FileShare) error
 	// UpdateContent меняет метаданные содержимого: размер, тип и отметку

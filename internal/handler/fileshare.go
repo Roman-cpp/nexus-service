@@ -98,6 +98,41 @@ func (h *FileShareHandler) Download(w http.ResponseWriter, r *http.Request) {
 	io.Copy(w, result.Reader) //nolint:errcheck
 }
 
+// DownloadAll отдаёт ZIP со всеми файлами владельца. Архив собирается
+// потоково прямо в ответ, поэтому — в отличие от Download — здесь нет
+// Content-Length: итоговый размер заранее неизвестен.
+func (h *FileShareHandler) DownloadAll(w http.ResponseWriter, r *http.Request) {
+	ownerID, _ := ownermw.OwnerID(r.Context())
+
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", "attachment; "+encodeFilename(archiveFileName()))
+
+	tw := &trackingWriter{w: w}
+	// Ошибка, случившаяся после того как в ответ уже ушёл хоть один байт
+	// (например, обрыв соединения на середине архива), клиенту всё равно
+	// не отдать — там уже не JSON-заголовок, а середина ZIP-потока.
+	if err := h.svc.DownloadAll(r.Context(), ownerID, tw); err != nil && !tw.written {
+		fileshareError(w, err)
+	}
+}
+
+func archiveFileName() string {
+	return fmt.Sprintf("files-%s.zip", time.Now().Format("2006-01-02"))
+}
+
+type trackingWriter struct {
+	w       io.Writer
+	written bool
+}
+
+func (t *trackingWriter) Write(p []byte) (int, error) {
+	n, err := t.w.Write(p)
+	if n > 0 {
+		t.written = true
+	}
+	return n, err
+}
+
 // Preview отдаёт содержимое для показа в браузере: inline-диспозиция,
 // поддержка Range и иммутабельный кеш. В отличие от Download не считается
 // скачиванием — счётчик не растёт и квота не сгорает.

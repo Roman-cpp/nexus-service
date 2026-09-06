@@ -152,6 +152,34 @@ func (r *FileShareRepo) List(ctx context.Context, ownerID string, filter filesha
 	}, nil
 }
 
+// ListAllByOwner отдаёт все файлы владельца сразу, во всех каталогах и без
+// пагинации — в отличие от List, который всегда смотрит ровно один уровень
+// дерева каталогов.
+func (r *FileShareRepo) ListAllByOwner(ctx context.Context, ownerID string) ([]*fileshare.FileShare, error) {
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT id, owner_id, file_name, size, content_type, storage_path, token, catalog_id, expires_at, max_downloads, downloads, created_at, content_updated_at
+		 FROM file_shares WHERE owner_id = ? ORDER BY created_at`, ownerID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make([]*fileshare.FileShare, 0)
+	for rows.Next() {
+		f, err := scanFileShare(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, f)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return items, nil
+}
+
 // Update меняет только имя и каталог: содержимое на диске лежит под
 // storage_path и при переименовании/переносе не двигается.
 func (r *FileShareRepo) Update(ctx context.Context, f *fileshare.FileShare) error {

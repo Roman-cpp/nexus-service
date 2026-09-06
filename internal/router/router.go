@@ -62,6 +62,7 @@ func New(
 				r.Use(ownermw.RequireOwner)
 				r.Post("/", fh.Upload)
 				r.Get("/", fh.List)
+				r.Get("/archive", fh.DownloadAll)
 				r.Get("/{id}", fh.GetByID)
 				r.Patch("/{id}", fh.Update)
 				// замена содержимого на месте: PATCH выше меняет только имя
