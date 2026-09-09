@@ -1,9 +1,11 @@
-package sqlite
+package postgres
 
 import (
 	"context"
-	"database/sql"
 	"errors"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"nexus/internal/domain/calendar"
 )
@@ -11,19 +13,19 @@ import (
 const calendarNoteColumns = `id, owner_id, date, text, created_at, updated_at`
 
 type CalendarRepo struct {
-	db *sql.DB
+	pool *pgxpool.Pool
 }
 
-func NewCalendarRepo(db *sql.DB) *CalendarRepo {
-	return &CalendarRepo{db: db}
+func NewCalendarRepo(pool *pgxpool.Pool) *CalendarRepo {
+	return &CalendarRepo{pool: pool}
 }
 
 // ListByRange отдает замечания за диапазон включительно. Дни без замечаний
 // в выборку не попадают — пустышки фронту не нужны.
 func (r *CalendarRepo) ListByRange(ctx context.Context, ownerID string, rng calendar.Range) ([]*calendar.Note, error) {
-	rows, err := r.db.QueryContext(ctx,
+	rows, err := r.pool.Query(ctx,
 		`SELECT `+calendarNoteColumns+` FROM calendar_notes
-		 WHERE owner_id = ? AND date BETWEEN ? AND ? ORDER BY date`,
+		 WHERE owner_id = $1 AND date BETWEEN $2 AND $3 ORDER BY date`,
 		ownerID, rng.From, rng.To,
 	)
 	if err != nil {
@@ -49,11 +51,11 @@ func (r *CalendarRepo) ListByRange(ctx context.Context, ownerID string, rng cale
 
 func (r *CalendarRepo) GetByDate(ctx context.Context, ownerID string, date calendar.Date) (*calendar.Note, error) {
 	n := &calendar.Note{}
-	err := r.db.QueryRowContext(ctx,
-		`SELECT `+calendarNoteColumns+` FROM calendar_notes WHERE owner_id = ? AND date = ?`,
+	err := r.pool.QueryRow(ctx,
+		`SELECT `+calendarNoteColumns+` FROM calendar_notes WHERE owner_id = $1 AND date = $2`,
 		ownerID, date,
 	).Scan(&n.ID, &n.OwnerID, &n.Date, &n.Text, &n.CreatedAt, &n.UpdatedAt)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, calendar.ErrNotFound
 	}
 	if err != nil {
@@ -68,8 +70,8 @@ func (r *CalendarRepo) GetByDate(ctx context.Context, ownerID string, date calen
 // Идентификатор и created_at существующей записи при этом сохраняются.
 func (r *CalendarRepo) Upsert(ctx context.Context, n *calendar.Note) (*calendar.Note, error) {
 	saved := &calendar.Note{}
-	err := r.db.QueryRowContext(ctx,
-		`INSERT INTO calendar_notes (`+calendarNoteColumns+`) VALUES (?, ?, ?, ?, ?, ?)
+	err := r.pool.QueryRow(ctx,
+		`INSERT INTO calendar_notes (`+calendarNoteColumns+`) VALUES ($1, $2, $3, $4, $5, $6)
 		 ON CONFLICT (owner_id, date) DO UPDATE SET text = excluded.text, updated_at = excluded.updated_at
 		 RETURNING `+calendarNoteColumns,
 		n.ID, n.OwnerID, n.Date, n.Text, n.CreatedAt, n.UpdatedAt,
@@ -83,16 +85,12 @@ func (r *CalendarRepo) Upsert(ctx context.Context, n *calendar.Note) (*calendar.
 }
 
 func (r *CalendarRepo) Delete(ctx context.Context, ownerID string, date calendar.Date) error {
-	res, err := r.db.ExecContext(ctx,
-		`DELETE FROM calendar_notes WHERE owner_id = ? AND date = ?`, ownerID, date)
+	tag, err := r.pool.Exec(ctx,
+		`DELETE FROM calendar_notes WHERE owner_id = $1 AND date = $2`, ownerID, date)
 	if err != nil {
 		return err
 	}
-	rows, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if rows == 0 {
+	if !affectedOne(tag) {
 		return calendar.ErrNotFound
 	}
 	return nil

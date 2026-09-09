@@ -1,13 +1,13 @@
-package sqlite
+package postgres
 
 import "strings"
 
-// likeEscape экранирует служебные символы LIKE в пользовательском вводе:
+// likeEscape экранирует служебные символы LIKE/ILIKE в пользовательском вводе:
 // без этого «50%» в поисковом запросе матчил бы что угодно.
 // Запросы используют его вместе с ESCAPE '\'.
 var likeEscape = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
-// likePattern собирает шаблон подстроки для LIKE ... ESCAPE '\'.
+// likePattern собирает шаблон подстроки для LIKE/ILIKE ... ESCAPE '\'.
 func likePattern(q string) string {
 	return "%" + likeEscape.Replace(q) + "%"
 }

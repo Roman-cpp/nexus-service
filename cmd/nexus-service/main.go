@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"strings"
@@ -8,7 +9,7 @@ import (
 
 	"nexus/config"
 	"nexus/internal/handler"
-	"nexus/internal/repository/sqlite"
+	"nexus/internal/repository/postgres"
 	"nexus/internal/repository/storage"
 	"nexus/internal/router"
 	"nexus/internal/service"
@@ -17,42 +18,53 @@ import (
 func main() {
 	cfg := config.Load()
 
-	db, err := sqlite.NewDB(cfg.DSN)
+	ctx := context.Background()
+	pool, err := postgres.NewPool(ctx, cfg.DSN)
 	if err != nil {
 		log.Fatalf("db connect: %v", err)
 	}
-	defer db.Close()
+	defer pool.Close()
+	if err := pool.Ping(ctx); err != nil {
+		log.Fatalf("db ping: %v", err)
+	}
 
-	localStorage, err := storage.NewLocalStorage(cfg.StorageDir)
+	fileStorage, err := storage.NewS3Storage(ctx, storage.S3Config{
+		Endpoint:     cfg.S3Endpoint,
+		Region:       cfg.S3Region,
+		Bucket:       cfg.S3Bucket,
+		AccessKey:    cfg.S3AccessKey,
+		SecretKey:    cfg.S3SecretKey,
+		UsePathStyle: cfg.S3UsePathStyle,
+	})
 	if err != nil {
 		log.Fatalf("storage init: %v", err)
 	}
 
-	clipboardRepo := sqlite.NewClipboardRepo(db)
+	clipboardRepo := postgres.NewClipboardRepo(pool)
 	clipboardService := service.NewClipboardService(clipboardRepo)
 	clipboardHandler := handler.NewClipboardHandler(clipboardService)
 
-	catalogRepo := sqlite.NewCatalogRepo(db)
+	catalogRepo := postgres.NewCatalogRepo(pool)
 	catalogService := service.NewCatalogService(catalogRepo)
 	catalogHandler := handler.NewCatalogHandler(catalogService)
 
-	fileShareRepo := sqlite.NewFileShareRepo(db)
-	fileShareService := service.NewFileShareService(fileShareRepo, localStorage, catalogRepo)
+	fileShareRepo := postgres.NewFileShareRepo(pool)
+	fileShareService := service.NewFileShareService(fileShareRepo, fileStorage, catalogRepo)
 	fileShareHandler := handler.NewFileShareHandler(fileShareService)
 
-	bookmarkRepo := sqlite.NewBookmarkRepo(db)
+	bookmarkRepo := postgres.NewBookmarkRepo(pool)
 	bookmarkService := service.NewBookmarkService(bookmarkRepo)
 	bookmarkHandler := handler.NewBookmarkHandler(bookmarkService)
 
-	taskRepo := sqlite.NewTaskRepo(db)
+	taskRepo := postgres.NewTaskRepo(pool)
 	taskService := service.NewTaskService(taskRepo)
 	taskHandler := handler.NewTaskHandler(taskService)
 
-	noteRepo := sqlite.NewNoteRepo(db)
+	noteRepo := postgres.NewNoteRepo(pool)
 	noteService := service.NewNoteService(noteRepo)
 	noteHandler := handler.NewNoteHandler(noteService)
 
-	calendarRepo := sqlite.NewCalendarRepo(db)
+	calendarRepo := postgres.NewCalendarRepo(pool)
 	calendarService := service.NewCalendarService(calendarRepo)
 	calendarHandler := handler.NewCalendarHandler(calendarService)
 

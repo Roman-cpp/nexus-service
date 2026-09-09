@@ -1,9 +1,11 @@
-package sqlite
+package postgres
 
 import (
 	"context"
-	"database/sql"
 	"errors"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"nexus/internal/domain/task"
 	"nexus/pkg/pagination"
@@ -12,16 +14,16 @@ import (
 const taskColumns = `id, owner_id, title, description, status, created_at, updated_at`
 
 type TaskRepo struct {
-	db *sql.DB
+	pool *pgxpool.Pool
 }
 
-func NewTaskRepo(db *sql.DB) *TaskRepo {
-	return &TaskRepo{db: db}
+func NewTaskRepo(pool *pgxpool.Pool) *TaskRepo {
+	return &TaskRepo{pool: pool}
 }
 
 func (r *TaskRepo) Create(ctx context.Context, t *task.Task) error {
-	_, err := r.db.ExecContext(ctx,
-		`INSERT INTO tasks (`+taskColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+	_, err := r.pool.Exec(ctx,
+		`INSERT INTO tasks (`+taskColumns+`) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 		t.ID, t.OwnerID, t.Title, t.Description, t.Status, t.CreatedAt, t.UpdatedAt,
 	)
 	return err
@@ -29,10 +31,10 @@ func (r *TaskRepo) Create(ctx context.Context, t *task.Task) error {
 
 func (r *TaskRepo) GetByID(ctx context.Context, ownerID string, id task.TaskID) (*task.Task, error) {
 	t := &task.Task{}
-	err := r.db.QueryRowContext(ctx,
-		`SELECT `+taskColumns+` FROM tasks WHERE id = ? AND owner_id = ?`, id, ownerID,
+	err := r.pool.QueryRow(ctx,
+		`SELECT `+taskColumns+` FROM tasks WHERE id = $1 AND owner_id = $2`, id, ownerID,
 	).Scan(&t.ID, &t.OwnerID, &t.Title, &t.Description, &t.Status, &t.CreatedAt, &t.UpdatedAt)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, task.ErrNotFound
 	}
 	if err != nil {
@@ -51,14 +53,14 @@ func (r *TaskRepo) List(ctx context.Context, ownerID string, filter task.Filter,
 	}
 
 	var total int
-	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM tasks `+where, args...).Scan(&total); err != nil {
+	if err := r.pool.QueryRow(ctx, rebind(`SELECT COUNT(*) FROM tasks `+where), args...).Scan(&total); err != nil {
 		return nil, err
 	}
 
 	// created_at DESC, id — порядок задан явно и не зависит от updated_at:
 	// иначе задача прыгала бы наверх при каждом переключении статуса
-	rows, err := r.db.QueryContext(ctx,
-		`SELECT `+taskColumns+` FROM tasks `+where+` ORDER BY created_at DESC, id LIMIT ? OFFSET ?`,
+	rows, err := r.pool.Query(ctx,
+		rebind(`SELECT `+taskColumns+` FROM tasks `+where+` ORDER BY created_at DESC, id LIMIT ? OFFSET ?`),
 		append(args, params.Limit, (params.Page-1)*params.Limit)...,
 	)
 	if err != nil {
@@ -92,8 +94,8 @@ func (r *TaskRepo) List(ctx context.Context, ownerID string, filter task.Filter,
 func (r *TaskRepo) Counts(ctx context.Context, ownerID string) (task.Counts, error) {
 	var counts task.Counts
 
-	rows, err := r.db.QueryContext(ctx,
-		`SELECT status, COUNT(*) FROM tasks WHERE owner_id = ? GROUP BY status`, ownerID)
+	rows, err := r.pool.Query(ctx,
+		`SELECT status, COUNT(*) FROM tasks WHERE owner_id = $1 GROUP BY status`, ownerID)
 	if err != nil {
 		return counts, err
 	}
@@ -123,33 +125,25 @@ func (r *TaskRepo) Counts(ctx context.Context, ownerID string) (task.Counts, err
 }
 
 func (r *TaskRepo) Update(ctx context.Context, t *task.Task) error {
-	res, err := r.db.ExecContext(ctx,
-		`UPDATE tasks SET title = ?, description = ?, status = ?, updated_at = ? WHERE id = ? AND owner_id = ?`,
+	tag, err := r.pool.Exec(ctx,
+		`UPDATE tasks SET title = $1, description = $2, status = $3, updated_at = $4 WHERE id = $5 AND owner_id = $6`,
 		t.Title, t.Description, t.Status, t.UpdatedAt, t.ID, t.OwnerID,
 	)
 	if err != nil {
 		return err
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n == 0 {
+	if !affectedOne(tag) {
 		return task.ErrNotFound
 	}
 	return nil
 }
 
 func (r *TaskRepo) Delete(ctx context.Context, ownerID string, id task.TaskID) error {
-	res, err := r.db.ExecContext(ctx, `DELETE FROM tasks WHERE id = ? AND owner_id = ?`, id, ownerID)
+	tag, err := r.pool.Exec(ctx, `DELETE FROM tasks WHERE id = $1 AND owner_id = $2`, id, ownerID)
 	if err != nil {
 		return err
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n == 0 {
+	if !affectedOne(tag) {
 		return task.ErrNotFound
 	}
 	return nil

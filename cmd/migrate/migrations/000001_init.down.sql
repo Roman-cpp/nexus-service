@@ -1,0 +1,10 @@
+DROP TABLE IF EXISTS calendar_notes;
+DROP TABLE IF EXISTS notes;
+DROP TABLE IF EXISTS tasks;
+DROP TABLE IF EXISTS bookmark_tag_links;
+DROP TABLE IF EXISTS bookmarks;
+DROP TABLE IF EXISTS bookmark_tags;
+DROP TABLE IF EXISTS bookmark_groups;
+DROP TABLE IF EXISTS file_shares;
+DROP TABLE IF EXISTS catalogs;
+DROP TABLE IF EXISTS clipboards;

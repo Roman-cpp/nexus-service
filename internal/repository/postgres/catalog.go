@@ -1,24 +1,27 @@
-package sqlite
+package postgres
 
 import (
 	"context"
 	"database/sql"
 	"errors"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"nexus/internal/domain/catalog"
 )
 
 type CatalogRepo struct {
-	db *sql.DB
+	pool *pgxpool.Pool
 }
 
-func NewCatalogRepo(db *sql.DB) *CatalogRepo {
-	return &CatalogRepo{db: db}
+func NewCatalogRepo(pool *pgxpool.Pool) *CatalogRepo {
+	return &CatalogRepo{pool: pool}
 }
 
 func (r *CatalogRepo) Create(ctx context.Context, c *catalog.Catalog) error {
-	_, err := r.db.ExecContext(ctx,
-		`INSERT INTO catalogs (id, owner_id, name, parent_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+	_, err := r.pool.Exec(ctx,
+		`INSERT INTO catalogs (id, owner_id, name, parent_id, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6)`,
 		c.ID, c.OwnerID, c.Name, parentIDValue(c.ParentID), c.CreatedAt, c.UpdatedAt,
 	)
 	return err
@@ -27,10 +30,10 @@ func (r *CatalogRepo) Create(ctx context.Context, c *catalog.Catalog) error {
 func (r *CatalogRepo) GetByID(ctx context.Context, ownerID string, id catalog.CatalogID) (*catalog.Catalog, error) {
 	c := &catalog.Catalog{}
 	var parentID sql.NullString
-	err := r.db.QueryRowContext(ctx,
-		`SELECT id, owner_id, name, parent_id, created_at, updated_at FROM catalogs WHERE id = ? AND owner_id = ?`, id, ownerID,
+	err := r.pool.QueryRow(ctx,
+		`SELECT id, owner_id, name, parent_id, created_at, updated_at FROM catalogs WHERE id = $1 AND owner_id = $2`, id, ownerID,
 	).Scan(&c.ID, &c.OwnerID, &c.Name, &parentID, &c.CreatedAt, &c.UpdatedAt)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, catalog.ErrNotFound
 	}
 	if err != nil {
@@ -41,15 +44,15 @@ func (r *CatalogRepo) GetByID(ctx context.Context, ownerID string, id catalog.Ca
 }
 
 func (r *CatalogRepo) ListByParent(ctx context.Context, ownerID string, parentID *catalog.CatalogID) ([]*catalog.Catalog, error) {
-	var rows *sql.Rows
+	var rows pgx.Rows
 	var err error
 	if parentID == nil {
-		rows, err = r.db.QueryContext(ctx,
-			`SELECT id, owner_id, name, parent_id, created_at, updated_at FROM catalogs WHERE owner_id = ? AND parent_id IS NULL ORDER BY name`, ownerID,
+		rows, err = r.pool.Query(ctx,
+			`SELECT id, owner_id, name, parent_id, created_at, updated_at FROM catalogs WHERE owner_id = $1 AND parent_id IS NULL ORDER BY name`, ownerID,
 		)
 	} else {
-		rows, err = r.db.QueryContext(ctx,
-			`SELECT id, owner_id, name, parent_id, created_at, updated_at FROM catalogs WHERE owner_id = ? AND parent_id = ? ORDER BY name`, ownerID, *parentID,
+		rows, err = r.pool.Query(ctx,
+			`SELECT id, owner_id, name, parent_id, created_at, updated_at FROM catalogs WHERE owner_id = $1 AND parent_id = $2 ORDER BY name`, ownerID, *parentID,
 		)
 	}
 	if err != nil {
@@ -72,41 +75,33 @@ func (r *CatalogRepo) ListByParent(ctx context.Context, ownerID string, parentID
 
 func (r *CatalogRepo) HasChildren(ctx context.Context, id catalog.CatalogID) (bool, error) {
 	var exists bool
-	err := r.db.QueryRowContext(ctx,
-		`SELECT EXISTS(SELECT 1 FROM catalogs WHERE parent_id = ?) OR EXISTS(SELECT 1 FROM file_shares WHERE catalog_id = ?)`,
+	err := r.pool.QueryRow(ctx,
+		`SELECT EXISTS(SELECT 1 FROM catalogs WHERE parent_id = $1) OR EXISTS(SELECT 1 FROM file_shares WHERE catalog_id = $2)`,
 		id, id,
 	).Scan(&exists)
 	return exists, err
 }
 
 func (r *CatalogRepo) Update(ctx context.Context, c *catalog.Catalog) error {
-	res, err := r.db.ExecContext(ctx,
-		`UPDATE catalogs SET name = ?, parent_id = ?, updated_at = ? WHERE id = ? AND owner_id = ?`,
+	tag, err := r.pool.Exec(ctx,
+		`UPDATE catalogs SET name = $1, parent_id = $2, updated_at = $3 WHERE id = $4 AND owner_id = $5`,
 		c.Name, parentIDValue(c.ParentID), c.UpdatedAt, c.ID, c.OwnerID,
 	)
 	if err != nil {
 		return err
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n == 0 {
+	if !affectedOne(tag) {
 		return catalog.ErrNotFound
 	}
 	return nil
 }
 
 func (r *CatalogRepo) Delete(ctx context.Context, ownerID string, id catalog.CatalogID) error {
-	res, err := r.db.ExecContext(ctx, `DELETE FROM catalogs WHERE id = ? AND owner_id = ?`, id, ownerID)
+	tag, err := r.pool.Exec(ctx, `DELETE FROM catalogs WHERE id = $1 AND owner_id = $2`, id, ownerID)
 	if err != nil {
 		return err
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n == 0 {
+	if !affectedOne(tag) {
 		return catalog.ErrNotFound
 	}
 	return nil

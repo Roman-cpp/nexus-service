@@ -1,9 +1,13 @@
-package sqlite
+package postgres
 
 import (
 	"context"
 	"database/sql"
 	"errors"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"nexus/internal/domain/note"
 	"nexus/pkg/pagination"
@@ -12,24 +16,24 @@ import (
 const noteColumns = `id, owner_id, title, content, share_token, shared_at, created_at, updated_at`
 
 type NoteRepo struct {
-	db *sql.DB
+	pool *pgxpool.Pool
 }
 
-func NewNoteRepo(db *sql.DB) *NoteRepo {
-	return &NoteRepo{db: db}
+func NewNoteRepo(pool *pgxpool.Pool) *NoteRepo {
+	return &NoteRepo{pool: pool}
 }
 
 func (r *NoteRepo) Create(ctx context.Context, n *note.Note) error {
-	_, err := r.db.ExecContext(ctx,
-		`INSERT INTO notes (`+noteColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+	_, err := r.pool.Exec(ctx,
+		`INSERT INTO notes (`+noteColumns+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
 		n.ID, n.OwnerID, n.Title, n.Content, n.ShareToken, n.SharedAt, n.CreatedAt, n.UpdatedAt,
 	)
 	return err
 }
 
 func (r *NoteRepo) GetByID(ctx context.Context, ownerID string, id note.NoteID) (*note.Note, error) {
-	return scanNote(r.db.QueryRowContext(ctx,
-		`SELECT `+noteColumns+` FROM notes WHERE id = ? AND owner_id = ?`, id, ownerID,
+	return scanNote(r.pool.QueryRow(ctx,
+		`SELECT `+noteColumns+` FROM notes WHERE id = $1 AND owner_id = $2`, id, ownerID,
 	))
 }
 
@@ -38,8 +42,8 @@ func (r *NoteRepo) GetByID(ctx context.Context, ownerID string, id note.NoteID) 
 // Выборка покрыта частичным индексом idx_notes_share_token, а он же исключает
 // строки с NULL — отозванный шаринг не найдется.
 func (r *NoteRepo) GetByShareToken(ctx context.Context, token note.ShareToken) (*note.Note, error) {
-	return scanNote(r.db.QueryRowContext(ctx,
-		`SELECT `+noteColumns+` FROM notes WHERE share_token = ?`, token,
+	return scanNote(r.pool.QueryRow(ctx,
+		`SELECT `+noteColumns+` FROM notes WHERE share_token = $1`, token,
 	))
 }
 
@@ -47,21 +51,21 @@ func (r *NoteRepo) List(ctx context.Context, ownerID string, filter note.Filter,
 	where := `WHERE owner_id = ?`
 	args := []any{ownerID}
 	if filter.Query != "" {
-		// вхождение подстроки в заголовок или текст, регистр не важен
-		where += ` AND (unicode_lower(title) LIKE unicode_lower(?) ESCAPE '\'` +
-			` OR unicode_lower(content) LIKE unicode_lower(?) ESCAPE '\')`
+		// вхождение подстроки в заголовок или текст, регистр не важен —
+		// ILIKE в Postgres корректно работает с любым Unicode, включая кириллицу
+		where += ` AND (title ILIKE ? ESCAPE '\' OR content ILIKE ? ESCAPE '\')`
 		pattern := likePattern(filter.Query)
 		args = append(args, pattern, pattern)
 	}
 
 	var total int
-	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM notes `+where, args...).Scan(&total); err != nil {
+	if err := r.pool.QueryRow(ctx, rebind(`SELECT COUNT(*) FROM notes `+where), args...).Scan(&total); err != nil {
 		return nil, err
 	}
 
 	// id вторым ключом — стабильный порядок при совпадающих updated_at
-	rows, err := r.db.QueryContext(ctx,
-		`SELECT `+noteColumns+` FROM notes `+where+` ORDER BY updated_at DESC, id LIMIT ? OFFSET ?`,
+	rows, err := r.pool.Query(ctx,
+		rebind(`SELECT `+noteColumns+` FROM notes `+where+` ORDER BY updated_at DESC, id LIMIT ? OFFSET ?`),
 		append(args, params.Limit, (params.Page-1)*params.Limit)...,
 	)
 	if err != nil {
@@ -91,14 +95,14 @@ func (r *NoteRepo) List(ctx context.Context, ownerID string, filter note.Filter,
 }
 
 func (r *NoteRepo) Update(ctx context.Context, n *note.Note) error {
-	res, err := r.db.ExecContext(ctx,
-		`UPDATE notes SET title = ?, content = ?, updated_at = ? WHERE id = ? AND owner_id = ?`,
+	tag, err := r.pool.Exec(ctx,
+		`UPDATE notes SET title = $1, content = $2, updated_at = $3 WHERE id = $4 AND owner_id = $5`,
 		n.Title, n.Content, n.UpdatedAt, n.ID, n.OwnerID,
 	)
 	if err != nil {
 		return err
 	}
-	return affectedOne(res)
+	return affectedOneOrNotFound(tag)
 }
 
 // UpdateShare пишет только столбцы шаринга. Отдельно от Update: тот вызывается
@@ -106,25 +110,25 @@ func (r *NoteRepo) Update(ctx context.Context, n *note.Note) error {
 // устаревшего черновика молча гасило бы уже разосланную ссылку. updated_at
 // тоже не трогаем — включение доступа не является правкой заметки.
 func (r *NoteRepo) UpdateShare(ctx context.Context, n *note.Note) error {
-	res, err := r.db.ExecContext(ctx,
-		`UPDATE notes SET share_token = ?, shared_at = ? WHERE id = ? AND owner_id = ?`,
+	tag, err := r.pool.Exec(ctx,
+		`UPDATE notes SET share_token = $1, shared_at = $2 WHERE id = $3 AND owner_id = $4`,
 		n.ShareToken, n.SharedAt, n.ID, n.OwnerID,
 	)
 	if err != nil {
 		return err
 	}
-	return affectedOne(res)
+	return affectedOneOrNotFound(tag)
 }
 
 func (r *NoteRepo) Delete(ctx context.Context, ownerID string, id note.NoteID) error {
-	res, err := r.db.ExecContext(ctx, `DELETE FROM notes WHERE id = ? AND owner_id = ?`, id, ownerID)
+	tag, err := r.pool.Exec(ctx, `DELETE FROM notes WHERE id = $1 AND owner_id = $2`, id, ownerID)
 	if err != nil {
 		return err
 	}
-	return affectedOne(res)
+	return affectedOneOrNotFound(tag)
 }
 
-// noteScanner общий контракт *sql.Row и *sql.Rows — чтобы разбор строки был
+// noteScanner общий контракт pgx.Row и pgx.Rows — чтобы разбор строки был
 // в одном месте: колонок стало восемь, и три точки чтения разъезжались бы.
 type noteScanner interface {
 	Scan(dest ...any) error
@@ -138,7 +142,7 @@ func scanNote(row noteScanner) (*note.Note, error) {
 	var sharedAt sql.NullTime
 
 	err := row.Scan(&n.ID, &n.OwnerID, &n.Title, &n.Content, &token, &sharedAt, &n.CreatedAt, &n.UpdatedAt)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, note.ErrNotFound
 	}
 	if err != nil {
@@ -158,14 +162,11 @@ func scanNote(row noteScanner) (*note.Note, error) {
 	return n, nil
 }
 
-// affectedOne приводит «строка не тронута» к ErrNotFound: заметки нет либо она
-// принадлежит другому пользователю — снаружи эти случаи неразличимы.
-func affectedOne(res sql.Result) error {
-	rows, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if rows == 0 {
+// affectedOneOrNotFound приводит «строка не тронута» к ErrNotFound: заметки
+// нет либо она принадлежит другому пользователю — снаружи эти случаи
+// неразличимы.
+func affectedOneOrNotFound(tag pgconn.CommandTag) error {
+	if !affectedOne(tag) {
 		return note.ErrNotFound
 	}
 	return nil
