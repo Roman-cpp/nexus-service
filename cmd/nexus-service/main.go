@@ -45,7 +45,7 @@ func main() {
 	clipboardHandler := handler.NewClipboardHandler(clipboardService)
 
 	catalogRepo := postgres.NewCatalogRepo(pool)
-	catalogService := service.NewCatalogService(catalogRepo)
+	catalogService := service.NewCatalogService(catalogRepo, fileStorage)
 	catalogHandler := handler.NewCatalogHandler(catalogService)
 
 	fileShareRepo := postgres.NewFileShareRepo(pool)

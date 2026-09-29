@@ -73,15 +73,6 @@ func (r *CatalogRepo) ListByParent(ctx context.Context, ownerID string, parentID
 	return catalogs, rows.Err()
 }
 
-func (r *CatalogRepo) HasChildren(ctx context.Context, id catalog.CatalogID) (bool, error) {
-	var exists bool
-	err := r.pool.QueryRow(ctx,
-		`SELECT EXISTS(SELECT 1 FROM catalogs WHERE parent_id = $1) OR EXISTS(SELECT 1 FROM file_shares WHERE catalog_id = $2)`,
-		id, id,
-	).Scan(&exists)
-	return exists, err
-}
-
 func (r *CatalogRepo) Update(ctx context.Context, c *catalog.Catalog) error {
 	tag, err := r.pool.Exec(ctx,
 		`UPDATE catalogs SET name = $1, parent_id = $2, updated_at = $3 WHERE id = $4 AND owner_id = $5`,
@@ -96,15 +87,59 @@ func (r *CatalogRepo) Update(ctx context.Context, c *catalog.Catalog) error {
 	return nil
 }
 
-func (r *CatalogRepo) Delete(ctx context.Context, ownerID string, id catalog.CatalogID) error {
-	tag, err := r.pool.Exec(ctx, `DELETE FROM catalogs WHERE id = $1 AND owner_id = $2`, id, ownerID)
+// DeleteTree собирает поддерево рекурсивным запросом и удаляет его в одной
+// транзакции: либо уходит всё, либо ничего.
+//
+// parent_id объявлен с ON DELETE RESTRICT, а RESTRICT проверяется сразу на
+// каждой строке — даже если потомок удаляется тем же DELETE. Поэтому ветка
+// сначала отцепляется (parent_id = NULL), а удаляется уже набором
+// несвязанных строк. Записи файлов удаляются явно: у catalog_id стоит
+// ON DELETE SET NULL, и без этого файлы молча переехали бы в корень.
+func (r *CatalogRepo) DeleteTree(ctx context.Context, ownerID string, id catalog.CatalogID) ([]string, error) {
+	tx, err := r.pool.Begin(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if !affectedOne(tag) {
-		return catalog.ErrNotFound
+	defer tx.Rollback(ctx)
+
+	var ids []string
+	err = tx.QueryRow(ctx,
+		`WITH RECURSIVE tree AS (
+		     SELECT id FROM catalogs WHERE id = $1 AND owner_id = $2
+		     UNION
+		     SELECT c.id FROM catalogs c JOIN tree t ON c.parent_id = t.id
+		 )
+		 SELECT coalesce(array_agg(id), '{}') FROM tree`,
+		id, ownerID,
+	).Scan(&ids)
+	if err != nil {
+		return nil, err
 	}
-	return nil
+	if len(ids) == 0 {
+		return nil, catalog.ErrNotFound
+	}
+
+	rows, err := tx.Query(ctx,
+		`DELETE FROM file_shares WHERE catalog_id = ANY($1) RETURNING storage_path`, ids)
+	if err != nil {
+		return nil, err
+	}
+	paths, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := tx.Exec(ctx, `UPDATE catalogs SET parent_id = NULL WHERE id = ANY($1)`, ids); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM catalogs WHERE id = ANY($1)`, ids); err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return paths, nil
 }
 
 func parentIDValue(id *catalog.CatalogID) any {

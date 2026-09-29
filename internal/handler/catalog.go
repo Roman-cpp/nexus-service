@@ -145,8 +145,6 @@ func catalogError(w http.ResponseWriter, err error) {
 		httputil.WriteError(w, http.StatusBadRequest, httputil.CodeValidationError, err.Error())
 	case errors.Is(err, catalog.ErrNameTaken):
 		httputil.WriteError(w, http.StatusConflict, httputil.CodeConflict, err.Error())
-	case errors.Is(err, catalog.ErrCatalogNotEmpty):
-		httputil.WriteError(w, http.StatusConflict, httputil.CodeConflict, err.Error())
 	default:
 		httputil.WriteError(w, http.StatusInternalServerError, httputil.CodeInternalError, err.Error())
 	}
