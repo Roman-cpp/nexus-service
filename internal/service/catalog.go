@@ -2,18 +2,21 @@ package service
 
 import (
 	"context"
+	"log"
 	"strings"
 	"time"
 
 	"nexus/internal/domain/catalog"
+	"nexus/internal/domain/fileshare"
 )
 
 type CatalogService struct {
-	repo catalog.Repository
+	repo    catalog.Repository
+	storage fileshare.Storage
 }
 
-func NewCatalogService(repo catalog.Repository) *CatalogService {
-	return &CatalogService{repo: repo}
+func NewCatalogService(repo catalog.Repository, storage fileshare.Storage) *CatalogService {
+	return &CatalogService{repo: repo, storage: storage}
 }
 
 func (s *CatalogService) Create(ctx context.Context, ownerID string, dto *catalog.CreateDTO) (*catalog.Catalog, error) {
@@ -89,18 +92,29 @@ func (s *CatalogService) Update(ctx context.Context, ownerID string, id catalog.
 	return c, nil
 }
 
+// Delete удаляет каталог вместе со всем содержимым: подкаталогами и
+// файлами на любой глубине.
+//
+// Сначала база, потом хранилище: если S3 откажет посреди удаления,
+// останутся объекты без записей — мусор, но невидимый. Обратный порядок
+// оставил бы записи на уже стёртые объекты, и файлы в интерфейсе
+// выглядели бы живыми, но не скачивались. Поэтому сбой хранилища здесь
+// не ошибка запроса: каталог для пользователя уже удалён.
 func (s *CatalogService) Delete(ctx context.Context, ownerID string, id catalog.CatalogID) error {
-	if _, err := s.repo.GetByID(ctx, ownerID, id); err != nil {
-		return err
-	}
-	hasChildren, err := s.repo.HasChildren(ctx, id)
+	paths, err := s.repo.DeleteTree(ctx, ownerID, id)
 	if err != nil {
 		return err
 	}
-	if hasChildren {
-		return catalog.ErrCatalogNotEmpty
+
+	// Запрос пользователя уже выполнен — его отмена не должна оставлять
+	// объекты в хранилище.
+	ctx = context.WithoutCancel(ctx)
+	for _, path := range paths {
+		if err := s.storage.Delete(ctx, path); err != nil {
+			log.Printf("catalog %s: orphaned storage object: %v", id, err)
+		}
 	}
-	return s.repo.Delete(ctx, ownerID, id)
+	return nil
 }
 
 // maxCatalogDepth ограничивает подъём по цепочке родителей. Цикл в дереве
