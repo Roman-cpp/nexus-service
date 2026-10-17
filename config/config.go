@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"strings"
 )
 
 type Config struct {
@@ -18,6 +19,30 @@ type Config struct {
 	// S3UsePathStyle — адресация бакета путём (host/bucket/key), а не
 	// поддоменом. Нужно почти всем self-hosted S3 (MinIO и т.п.).
 	S3UsePathStyle bool
+
+	// VAPID — ключи Web Push. Без обоих уведомления выключены: сервис
+	// работает, а клиент прячет их настройку.
+	VAPIDPublicKey  string
+	VAPIDPrivateKey string
+	// VAPIDSubject — контакт для push-сервисов: email или https-URL.
+	VAPIDSubject string
+}
+
+// PushEnabled — заданы ли ключи Web Push.
+func (c Config) PushEnabled() bool {
+	return c.VAPIDPublicKey != "" && c.VAPIDPrivateKey != ""
+}
+
+// Validate отсеивает полузаданный конфиг на старте: один ключ без второго —
+// это опечатка в .env, и молча выключать уведомления из-за нее нельзя.
+func (c Config) Validate() error {
+	if (c.VAPIDPublicKey == "") != (c.VAPIDPrivateKey == "") {
+		return fmt.Errorf("VAPID_PUBLIC_KEY и VAPID_PRIVATE_KEY задаются только вместе")
+	}
+	if c.PushEnabled() && c.VAPIDSubject == "" {
+		return fmt.Errorf("VAPID_SUBJECT обязателен вместе с VAPID-ключами (email или https-URL)")
+	}
+	return nil
 }
 
 func Load() Config {
@@ -43,6 +68,11 @@ func Load() Config {
 		S3AccessKey:    os.Getenv("S3_ACCESS_KEY"),
 		S3SecretKey:    os.Getenv("S3_SECRET_KEY"),
 		S3UsePathStyle: os.Getenv("S3_USE_PATH_STYLE") != "false",
+
+		VAPIDPublicKey:  strings.TrimSpace(os.Getenv("VAPID_PUBLIC_KEY")),
+		VAPIDPrivateKey: strings.TrimSpace(os.Getenv("VAPID_PRIVATE_KEY")),
+		// библиотека сама дописывает mailto: к email — принимаем оба вида
+		VAPIDSubject: strings.TrimPrefix(strings.TrimSpace(os.Getenv("VAPID_SUBJECT")), "mailto:"),
 	}
 }
 

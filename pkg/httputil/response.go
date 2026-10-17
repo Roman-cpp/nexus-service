@@ -92,7 +92,9 @@ const (
 	CodePayloadTooLarge      = "PAYLOAD_TOO_LARGE"
 	CodeUnsupportedMediaType = "UNSUPPORTED_MEDIA_TYPE"
 	CodeRateLimited          = "RATE_LIMITED"
-	CodeInternalError        = "INTERNAL_ERROR"
+	// CodePushDisabled — у сервиса не заданы VAPID-ключи, push выключен.
+	CodePushDisabled  = "PUSH_DISABLED"
+	CodeInternalError = "INTERNAL_ERROR"
 )
 
 func WriteJSON(w http.ResponseWriter, status int, v any) {

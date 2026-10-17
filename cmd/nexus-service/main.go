@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"nexus/config"
+	"nexus/internal/domain/push"
 	"nexus/internal/handler"
 	"nexus/internal/repository/postgres"
 	"nexus/internal/repository/storage"
@@ -15,8 +16,15 @@ import (
 	"nexus/internal/service"
 )
 
+// reminderInterval — как часто воркер ищет наступившие напоминания. Минута
+// точности для «за час» с запасом.
+const reminderInterval = 30 * time.Second
+
 func main() {
 	cfg := config.Load()
+	if err := cfg.Validate(); err != nil {
+		log.Fatalf("config: %v", err)
+	}
 
 	ctx := context.Background()
 	pool, err := postgres.NewPool(ctx, cfg.DSN)
@@ -68,6 +76,34 @@ func main() {
 	calendarService := service.NewCalendarService(calendarRepo)
 	calendarHandler := handler.NewCalendarHandler(calendarService)
 
+	eventRepo := postgres.NewEventRepo(pool)
+	eventService := service.NewEventService(eventRepo, fileShareService, catalogService)
+	eventHandler := handler.NewEventHandler(eventService)
+
+	contactRepo := postgres.NewContactRepo(pool)
+	companyRepo := postgres.NewCompanyRepo(pool)
+	contactService := service.NewContactService(contactRepo, companyRepo, fileStorage)
+	contactHandler := handler.NewContactHandler(contactService)
+	companyService := service.NewCompanyService(companyRepo, contactRepo, fileStorage)
+	companyHandler := handler.NewCompanyHandler(companyService)
+
+	// Напоминания о мероприятиях — через Web Push. Без VAPID-ключей сервис
+	// работает, просто уведомлений нет: и подписки, и воркер выключены.
+	// sender — интерфейс, а не *WebPushSender: типизированный nil в
+	// интерфейсе не равен nil, и выключенный push выглядел бы включенным.
+	var pushSender push.Sender
+	if cfg.PushEnabled() {
+		pushSender = service.NewWebPushSender(cfg.VAPIDPublicKey, cfg.VAPIDPrivateKey, cfg.VAPIDSubject)
+	}
+	pushService := service.NewPushService(postgres.NewPushRepo(pool), pushSender, cfg.VAPIDPublicKey)
+	pushHandler := handler.NewPushHandler(pushService)
+	if pushService.Enabled() {
+		go service.NewReminderWorker(eventRepo, contactRepo, pushService, reminderInterval).Run(ctx)
+		log.Printf("push notifications enabled")
+	} else {
+		log.Printf("push notifications disabled: VAPID keys are not set")
+	}
+
 	r := router.New(
 		clipboardHandler,
 		fileShareHandler,
@@ -76,6 +112,10 @@ func main() {
 		taskHandler,
 		noteHandler,
 		calendarHandler,
+		eventHandler,
+		pushHandler,
+		contactHandler,
+		companyHandler,
 	)
 
 	srv := &http.Server{
