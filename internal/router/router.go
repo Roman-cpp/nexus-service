@@ -19,6 +19,13 @@ const (
 	taskWriteRateLimit     = 60
 	noteWriteRateLimit     = 120
 	calendarWriteRateLimit = 60
+	// у мероприятий заметка сохраняется автосейвом, как у заметок
+	eventWriteRateLimit   = 120
+	pushTestRateLimit     = 10
+	contactWriteRateLimit = 60
+	companyWriteRateLimit = 60
+	// правка вики — явное «Сохранить», а не автосейв, как у заметок
+	wikiWriteRateLimit = 60
 )
 
 func New(
@@ -29,6 +36,11 @@ func New(
 	th *handler.TaskHandler,
 	nh *handler.NoteHandler,
 	cnh *handler.CalendarHandler,
+	eh *handler.EventHandler,
+	ph *handler.PushHandler,
+	cth *handler.ContactHandler,
+	coh *handler.CompanyHandler,
+	wh *handler.WikiHandler,
 ) *chi.Mux {
 	r := chi.NewRouter()
 	r.Use(middleware.RedirectSlashes)
@@ -126,6 +138,81 @@ func New(
 				r.Delete("/{id}", nh.Delete)
 				r.Post("/{id}/share", nh.Share)
 				r.Delete("/{id}/share", nh.Unshare)
+			})
+			r.Route("/events", func(r chi.Router) {
+				r.Use(ownermw.RateLimitByOwner(eventWriteRateLimit))
+				r.Post("/", eh.Create)
+				r.Get("/", eh.List)
+				r.Get("/{id}", eh.GetByID)
+				r.Patch("/{id}", eh.Update)
+				r.Delete("/{id}", eh.Delete)
+				// новый файл — загрузка в папку мероприятия; PUT по id —
+				// прикрепить уже лежащий в «Диске»
+				r.Post("/{id}/files", eh.UploadFile)
+				r.Put("/{id}/files/{fileId}", eh.AttachFile)
+				r.Delete("/{id}/files/{fileId}", eh.DetachFile)
+			})
+			r.Route("/contacts", func(r chi.Router) {
+				r.Use(ownermw.RateLimitByOwner(contactWriteRateLimit))
+				r.Post("/", cth.Create)
+				r.Get("/", cth.List)
+				// статические пути раньше /{id}: chi и так их предпочтет, но
+				// читать так проще
+				r.Get("/tags", cth.Tags)
+				r.Get("/birthdays", cth.Birthdays)
+				// книга файлом vCard: выгрузить целиком и заменить из файла
+				r.Get("/export", cth.Export)
+				r.Post("/import", cth.Import)
+				r.Get("/{id}", cth.GetByID)
+				r.Put("/{id}", cth.Replace)
+				r.Delete("/{id}", cth.Delete)
+				r.Get("/{id}/photo", cth.Photo)
+				r.Put("/{id}/photo", cth.SetPhoto)
+				r.Delete("/{id}/photo", cth.DeletePhoto)
+			})
+			r.Route("/companies", func(r chi.Router) {
+				r.Use(ownermw.RateLimitByOwner(companyWriteRateLimit))
+				r.Post("/", coh.Create)
+				r.Get("/", coh.List)
+				r.Get("/tags", coh.Tags)
+				r.Get("/{id}", coh.GetByID)
+				r.Put("/{id}", coh.Replace)
+				r.Delete("/{id}", coh.Delete)
+				r.Get("/{id}/logo", coh.Logo)
+				r.Put("/{id}/logo", coh.SetLogo)
+				r.Delete("/{id}/logo", coh.DeleteLogo)
+				r.Get("/{id}/interactions", coh.ListInteractions)
+				r.Post("/{id}/interactions", coh.AddInteraction)
+				r.Put("/{id}/interactions/{interactionId}", coh.ReplaceInteraction)
+				r.Delete("/{id}/interactions/{interactionId}", coh.DeleteInteraction)
+			})
+			r.Route("/wikis", func(r chi.Router) {
+				r.Use(ownermw.RateLimitByOwner(wikiWriteRateLimit))
+				r.Get("/", wh.ListWikis)
+				r.Post("/", wh.CreateWiki)
+				// все вики разом — статический путь раньше /{wikiId}
+				r.Get("/archive", wh.AllArchive)
+				r.Post("/import", wh.Import)
+				r.Route("/{wikiId}", func(r chi.Router) {
+					r.Get("/", wh.GetWiki)
+					r.Patch("/", wh.UpdateWiki)
+					r.Delete("/", wh.DeleteWiki)
+					r.Get("/tree", wh.Tree)
+					r.Get("/archive", wh.Archive)
+					r.Post("/pages", wh.Create)
+					r.Get("/pages/{id}", wh.GetByID)
+					r.Patch("/pages/{id}", wh.Update)
+					r.Patch("/pages/{id}/move", wh.Move)
+					r.Delete("/pages/{id}", wh.Delete)
+				})
+			})
+			r.Route("/push", func(r chi.Router) {
+				r.Get("/config", ph.Config)
+				r.Put("/subscriptions", ph.Subscribe)
+				r.Delete("/subscriptions", ph.Unsubscribe)
+				// пробная рассылка — тоже запись по смыслу, и спамить ей
+				// свои же устройства незачем
+				r.With(ownermw.RateLimitByOwner(pushTestRateLimit)).Post("/test", ph.Test)
 			})
 			// вложенный префикс: рядом позже встанут другие календарные
 			// сущности (/calendar/events) без конфликта имен
