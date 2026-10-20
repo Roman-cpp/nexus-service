@@ -93,7 +93,12 @@ const (
 	CodeUnsupportedMediaType = "UNSUPPORTED_MEDIA_TYPE"
 	CodeRateLimited          = "RATE_LIMITED"
 	// CodePushDisabled — у сервиса не заданы VAPID-ключи, push выключен.
-	CodePushDisabled  = "PUSH_DISABLED"
+	CodePushDisabled = "PUSH_DISABLED"
+	// CodeVersionConflict — запись изменили после того, как клиент ее
+	// прочитал; клиент перечитывает ее, а не повторяет запрос как есть.
+	CodeVersionConflict = "VERSION_CONFLICT"
+	// CodeHasChildren — удаление записи с вложенными без явного согласия.
+	CodeHasChildren   = "HAS_CHILDREN"
 	CodeInternalError = "INTERNAL_ERROR"
 )
 

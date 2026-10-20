@@ -24,6 +24,8 @@ const (
 	pushTestRateLimit     = 10
 	contactWriteRateLimit = 60
 	companyWriteRateLimit = 60
+	// правка вики — явное «Сохранить», а не автосейв, как у заметок
+	wikiWriteRateLimit = 60
 )
 
 func New(
@@ -38,6 +40,7 @@ func New(
 	ph *handler.PushHandler,
 	cth *handler.ContactHandler,
 	coh *handler.CompanyHandler,
+	wh *handler.WikiHandler,
 ) *chi.Mux {
 	r := chi.NewRouter()
 	r.Use(middleware.RedirectSlashes)
@@ -179,6 +182,26 @@ func New(
 				r.Post("/{id}/interactions", coh.AddInteraction)
 				r.Put("/{id}/interactions/{interactionId}", coh.ReplaceInteraction)
 				r.Delete("/{id}/interactions/{interactionId}", coh.DeleteInteraction)
+			})
+			r.Route("/wikis", func(r chi.Router) {
+				r.Use(ownermw.RateLimitByOwner(wikiWriteRateLimit))
+				r.Get("/", wh.ListWikis)
+				r.Post("/", wh.CreateWiki)
+				// все вики разом — статический путь раньше /{wikiId}
+				r.Get("/archive", wh.AllArchive)
+				r.Post("/import", wh.Import)
+				r.Route("/{wikiId}", func(r chi.Router) {
+					r.Get("/", wh.GetWiki)
+					r.Patch("/", wh.UpdateWiki)
+					r.Delete("/", wh.DeleteWiki)
+					r.Get("/tree", wh.Tree)
+					r.Get("/archive", wh.Archive)
+					r.Post("/pages", wh.Create)
+					r.Get("/pages/{id}", wh.GetByID)
+					r.Patch("/pages/{id}", wh.Update)
+					r.Patch("/pages/{id}/move", wh.Move)
+					r.Delete("/pages/{id}", wh.Delete)
+				})
 			})
 			r.Route("/push", func(r chi.Router) {
 				r.Get("/config", ph.Config)

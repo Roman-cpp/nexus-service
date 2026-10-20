@@ -87,6 +87,9 @@ func main() {
 	companyService := service.NewCompanyService(companyRepo, contactRepo, fileStorage)
 	companyHandler := handler.NewCompanyHandler(companyService)
 
+	wikiService := service.NewWikiService(postgres.NewWikiRepo(pool))
+	wikiHandler := handler.NewWikiHandler(wikiService)
+
 	// Напоминания о мероприятиях — через Web Push. Без VAPID-ключей сервис
 	// работает, просто уведомлений нет: и подписки, и воркер выключены.
 	// sender — интерфейс, а не *WebPushSender: типизированный nil в
@@ -116,6 +119,7 @@ func main() {
 		pushHandler,
 		contactHandler,
 		companyHandler,
+		wikiHandler,
 	)
 
 	srv := &http.Server{
