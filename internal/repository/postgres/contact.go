@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 	"unicode"
@@ -195,6 +196,151 @@ func (r *ContactRepo) ListWithBirthdays(ctx context.Context, ownerID string) ([]
 		return nil, err
 	}
 	return collectContacts(rows)
+}
+
+func (r *ContactRepo) ListAll(ctx context.Context, ownerID string) ([]*contact.Contact, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT `+contactColumns+contactFrom+`WHERE c.owner_id = $1 ORDER BY `+contactSortKey+`, c.id`,
+		ownerID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return collectContacts(rows)
+}
+
+func (r *ContactRepo) ForeignIDs(ctx context.Context, ownerID string, ids []contact.ContactID) ([]contact.ContactID, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT id FROM contacts WHERE id = ANY($1) AND owner_id <> $2`,
+		contactIDStrings(ids), ownerID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []contact.ContactID
+	for rows.Next() {
+		var id contact.ContactID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// upsertContact — вставка или замена своего контакта. Чужой с тем же id не
+// трогается (WHERE): тогда строк ноль, и замена откатывается целиком.
+const upsertContact = `INSERT INTO contacts (id, owner_id, first_name, last_name, company_id, position,
+	     phones, emails, messengers, addresses, tags, note, favorite,
+	     birthday, birthday_remind_days, time_zone, birthday_next_fire_at,
+	     photo_key, photo_version, created_at, updated_at)
+	 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
+	 ON CONFLICT (id) DO UPDATE SET
+	     first_name = EXCLUDED.first_name, last_name = EXCLUDED.last_name,
+	     company_id = EXCLUDED.company_id, position = EXCLUDED.position,
+	     phones = EXCLUDED.phones, emails = EXCLUDED.emails,
+	     messengers = EXCLUDED.messengers, addresses = EXCLUDED.addresses,
+	     tags = EXCLUDED.tags, note = EXCLUDED.note, favorite = EXCLUDED.favorite,
+	     birthday = EXCLUDED.birthday, birthday_remind_days = EXCLUDED.birthday_remind_days,
+	     time_zone = EXCLUDED.time_zone, birthday_next_fire_at = EXCLUDED.birthday_next_fire_at,
+	     photo_key = EXCLUDED.photo_key, photo_version = EXCLUDED.photo_version,
+	     updated_at = EXCLUDED.updated_at
+	 WHERE contacts.owner_id = EXCLUDED.owner_id`
+
+func (r *ContactRepo) ReplaceAll(ctx context.Context, ownerID string, contacts []*contact.Contact) (contact.ReplaceStats, []string, error) {
+	var stats contact.ReplaceStats
+	var stale []string
+
+	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		// книга блокируется целиком: параллельная правка контакта не должна
+		// ни потеряться, ни воскресить удаленный
+		rows, err := tx.Query(ctx,
+			`SELECT id, photo_key FROM contacts WHERE owner_id = $1 FOR UPDATE`, ownerID)
+		if err != nil {
+			return err
+		}
+		existing := map[contact.ContactID]*string{}
+		for rows.Next() {
+			var id contact.ContactID
+			var key *string
+			if err := rows.Scan(&id, &key); err != nil {
+				rows.Close()
+				return err
+			}
+			existing[id] = key
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+
+		ids := make([]contact.ContactID, len(contacts))
+		for i, c := range contacts {
+			ids[i] = c.ID
+		}
+		tag, err := tx.Exec(ctx,
+			`DELETE FROM contacts WHERE owner_id = $1 AND id <> ALL($2)`,
+			ownerID, contactIDStrings(ids))
+		if err != nil {
+			return err
+		}
+		stats.Deleted = int(tag.RowsAffected())
+
+		batch := &pgx.Batch{}
+		for _, c := range contacts {
+			args, err := contactArgs(c)
+			if err != nil {
+				return err
+			}
+			batch.Queue(upsertContact, args...)
+		}
+		results := tx.SendBatch(ctx, batch)
+		for _, c := range contacts {
+			tag, err := results.Exec()
+			if err != nil {
+				results.Close()
+				return err
+			}
+			if tag.RowsAffected() != 1 {
+				results.Close()
+				return fmt.Errorf("contact %s belongs to another owner", c.ID)
+			}
+			if _, ok := existing[c.ID]; ok {
+				stats.Updated++
+			} else {
+				stats.Created++
+			}
+		}
+		if err := results.Close(); err != nil {
+			return err
+		}
+
+		kept := map[string]bool{}
+		for _, c := range contacts {
+			if c.PhotoKey != nil {
+				kept[*c.PhotoKey] = true
+			}
+		}
+		for _, key := range existing {
+			if key != nil && !kept[*key] {
+				stale = append(stale, *key)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return contact.ReplaceStats{}, nil, err
+	}
+	return stats, stale, nil
+}
+
+func contactIDStrings(ids []contact.ContactID) []string {
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		out[i] = string(id)
+	}
+	return out
 }
 
 func (r *ContactRepo) ClaimDueBirthdays(ctx context.Context, now time.Time, limit int, advance func(*contact.Contact) *time.Time) ([]contact.DueBirthday, error) {

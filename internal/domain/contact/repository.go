@@ -32,6 +32,13 @@ type TagCount struct {
 	Count int    `json:"count"`
 }
 
+// ReplaceStats — что сделала замена книги целиком.
+type ReplaceStats struct {
+	Created int `json:"created"`
+	Updated int `json:"updated"`
+	Deleted int `json:"deleted"`
+}
+
 type Repository interface {
 	Create(ctx context.Context, c *Contact) error
 	GetByID(ctx context.Context, ownerID string, id ContactID) (*Contact, error)
@@ -46,6 +53,16 @@ type Repository interface {
 	// ListWithBirthdays — все контакты владельца с днем рождения: для
 	// календаря. Книга личная, сотни записей, а не миллионы.
 	ListWithBirthdays(ctx context.Context, ownerID string) ([]*Contact, error)
+	// ListAll — вся книга по алфавиту: для выгрузки файлом.
+	ListAll(ctx context.Context, ownerID string) ([]*Contact, error)
+	// ForeignIDs — какие из ids заняты контактами других владельцев: файл
+	// мог прийти из чужой книги, и таким контактам нужны новые id.
+	ForeignIDs(ctx context.Context, ownerID string, ids []ContactID) ([]ContactID, error)
+	// ReplaceAll заменяет книгу владельца целиком, в одной транзакции:
+	// контакты, которых нет в contacts, удаляются, остальные пишутся —
+	// прежние заменой (created_at остается), новые вставкой. staleKeys —
+	// ключи фото, на которые после замены никто не ссылается.
+	ReplaceAll(ctx context.Context, ownerID string, contacts []*Contact) (stats ReplaceStats, staleKeys []string, err error)
 	// ClaimDueBirthdays забирает напоминания, чей момент наступил, и сразу
 	// переносит их на следующий год функцией advance — в одной транзакции,
 	// поэтому два экземпляра сервиса не пришлют одно напоминание дважды.

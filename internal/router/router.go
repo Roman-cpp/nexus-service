@@ -160,6 +160,9 @@ func New(
 				// читать так проще
 				r.Get("/tags", cth.Tags)
 				r.Get("/birthdays", cth.Birthdays)
+				// книга файлом vCard: выгрузить целиком и заменить из файла
+				r.Get("/export", cth.Export)
+				r.Post("/import", cth.Import)
 				r.Get("/{id}", cth.GetByID)
 				r.Put("/{id}", cth.Replace)
 				r.Delete("/{id}", cth.Delete)

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -220,6 +221,45 @@ func (h *ContactHandler) Photo(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
 	w.Header().Set("ETag", strconv.Quote(strconv.FormatInt(c.PhotoVersion, 10)))
 	http.ServeContent(w, r, "", c.UpdatedAt, rc)
+}
+
+// maxImportBytes — файл книги с фото: сотни контактов по ~100 КБ фото.
+// Больше — это уже не книга, а ошибка; у шлюза предел 100 МБ.
+const maxImportBytes = 50 << 20
+
+// Export отдает всю книгу файлом vCard.
+func (h *ContactHandler) Export(w http.ResponseWriter, r *http.Request) {
+	ownerID, _ := ownermw.OwnerID(r.Context())
+	data, err := h.svc.Export(r.Context(), ownerID)
+	if err != nil {
+		contactError(w, err)
+		return
+	}
+	name := "contacts-" + time.Now().UTC().Format("2006-01-02") + ".vcf"
+	w.Header().Set("Content-Type", "text/vcard; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = w.Write(data)
+}
+
+// Import заменяет книгу содержимым файла vCard: тело запроса — сам файл,
+// без multipart, как у фото. time_zone — пояс напоминаний для карточек из
+// чужих программ, обычно пояс браузера.
+func (h *ContactHandler) Import(w http.ResponseWriter, r *http.Request) {
+	ownerID, _ := ownermw.OwnerID(r.Context())
+	body := http.MaxBytesReader(w, r.Body, maxImportBytes)
+	stats, err := h.svc.Import(r.Context(), ownerID, body, r.URL.Query().Get("time_zone"))
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		writeCommonError(w, validation.New("file", "Файл больше 50 МБ"))
+		return
+	}
+	if err != nil {
+		contactError(w, err)
+		return
+	}
+	httputil.WriteData(w, http.StatusOK, stats)
 }
 
 func contactIDParam(w http.ResponseWriter, r *http.Request) (contact.ContactID, bool) {
