@@ -18,12 +18,17 @@ import (
 // поведение базы, на которое опирается сервис: уникальность названия среди
 // соседей и проверку версии в Update.
 type fakeWikiRepo struct {
-	wikis map[wiki.WikiID]*wiki.Wiki
-	pages map[wiki.PageID]*wiki.Page
+	wikis       map[wiki.WikiID]*wiki.Wiki
+	pages       map[wiki.PageID]*wiki.Page
+	attachments map[wiki.AttachmentID]*wiki.Attachment
 }
 
 func newFakeWikiRepo() *fakeWikiRepo {
-	return &fakeWikiRepo{wikis: map[wiki.WikiID]*wiki.Wiki{}, pages: map[wiki.PageID]*wiki.Page{}}
+	return &fakeWikiRepo{
+		wikis:       map[wiki.WikiID]*wiki.Wiki{},
+		pages:       map[wiki.PageID]*wiki.Page{},
+		attachments: map[wiki.AttachmentID]*wiki.Attachment{},
+	}
 }
 
 func (r *fakeWikiRepo) ListWikis(_ context.Context, owner string) ([]*wiki.Wiki, error) {
@@ -83,6 +88,11 @@ func (r *fakeWikiRepo) DeleteWiki(_ context.Context, owner string, id wiki.WikiI
 			delete(r.pages, pid)
 		}
 	}
+	for aid, a := range r.attachments {
+		if a.WikiID == id {
+			delete(r.attachments, aid)
+		}
+	}
 	return nil
 }
 
@@ -93,6 +103,11 @@ func (r *fakeWikiRepo) ImportWikis(ctx context.Context, wikis []wiki.ImportedWik
 		}
 		for _, p := range iw.Pages {
 			if err := r.Create(ctx, p); err != nil {
+				return err
+			}
+		}
+		for _, a := range iw.Attachments {
+			if err := r.CreateAttachment(ctx, a); err != nil {
 				return err
 			}
 		}
@@ -199,8 +214,13 @@ const testWiki wiki.WikiID = "w1"
 func newTestWikiService() *WikiService {
 	repo := newFakeWikiRepo()
 	repo.wikis[testWiki] = &wiki.Wiki{ID: testWiki, OwnerID: "u", Name: "Основная"}
-	return NewWikiService(repo)
+	return NewWikiService(repo, newMemStorage(), testQuota)
 }
+
+// testQuota — квота вложений в тестах.
+const testQuota = 1 << 20
+
+func newMemStorage() *memStorage { return &memStorage{objects: map[string][]byte{}} }
 
 func mustCreate(t *testing.T, s *WikiService, parent *wiki.PageID, title, content string) *wiki.Page {
 	t.Helper()
@@ -398,7 +418,7 @@ func zipNames(t *testing.T, buf *bytes.Buffer) []string {
 }
 
 func TestWikis(t *testing.T) {
-	s := NewWikiService(newFakeWikiRepo())
+	s := NewWikiService(newFakeWikiRepo(), newMemStorage(), testQuota)
 	ctx := context.Background()
 
 	work, err := s.CreateWiki(ctx, "u", wiki.WikiDTO{Name: "  Работа ", Description: "Проекты и заметки"})
@@ -563,7 +583,7 @@ func TestWikiImportRoundTrip(t *testing.T) {
 }
 
 func TestWikiImportAll(t *testing.T) {
-	s := NewWikiService(newFakeWikiRepo())
+	s := NewWikiService(newFakeWikiRepo(), newMemStorage(), testQuota)
 	ctx := context.Background()
 	work, _ := s.CreateWiki(ctx, "u", wiki.WikiDTO{Name: "Работа"})
 	home, _ := s.CreateWiki(ctx, "u", wiki.WikiDTO{Name: "Дом"})
@@ -604,7 +624,7 @@ func zipOf(t *testing.T, files map[string]string) *bytes.Reader {
 }
 
 func TestWikiImportErrors(t *testing.T) {
-	s := NewWikiService(newFakeWikiRepo())
+	s := NewWikiService(newFakeWikiRepo(), newMemStorage(), testQuota)
 	ctx := context.Background()
 
 	notZip := bytes.NewReader([]byte("не архив"))

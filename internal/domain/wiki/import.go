@@ -10,9 +10,9 @@ import (
 	"nexus/pkg/validation"
 )
 
-// VaultFile — файл из загруженного архива. Content есть только у .md:
-// остальные файлы нужны лишь затем, чтобы узнать устройство архива и
-// перечислить, что не вошло.
+// VaultFile — файл из загруженного архива. Content есть только у .md и
+// картинок: остальные файлы нужны лишь затем, чтобы узнать устройство
+// архива и перечислить, что не вошло.
 type VaultFile struct {
 	Path    string
 	Content []byte
@@ -26,11 +26,19 @@ type ImportPage struct {
 	Children []*ImportPage
 }
 
+// ImportAttachment — картинка из архива, которая станет вложением.
+type ImportAttachment struct {
+	Name        string
+	ContentType string
+	Data        []byte
+}
+
 // ImportWiki — одна вики из архива. Name — желаемое название; занятое
 // сервис дополнит « (2)».
 type ImportWiki struct {
-	Name  string
-	Pages []*ImportPage
+	Name        string
+	Pages       []*ImportPage
+	Attachments []ImportAttachment
 }
 
 // Skipped — файл архива, который не стал страницей, и почему.
@@ -74,6 +82,7 @@ func PlanImport(files []VaultFile, fallbackName string) ImportPlan {
 	for _, root := range vaultRoots(kept, fallbackName) {
 		wk := ImportWiki{Name: wikiNameFrom(root.name)}
 		wk.Pages = buildPages(kept, root.prefix, &plan)
+		wk.Attachments = collectAttachments(kept, root.prefix, &plan)
 		plan.Wikis = append(plan.Wikis, wk)
 	}
 	sort.Slice(plan.Skipped, func(i, j int) bool { return plan.Skipped[i].Path < plan.Skipped[j].Path })
@@ -155,7 +164,10 @@ func buildPages(files []VaultFile, prefix string, plan *ImportPlan) []*ImportPag
 			continue
 		}
 		if !strings.EqualFold(path.Ext(rel), ".md") {
-			plan.Skipped = append(plan.Skipped, Skipped{Path: f.Path, Reason: "не Markdown — вложения пока не поддерживаются"})
+			// картинки собирает collectAttachments
+			if !IsImageName(rel) {
+				plan.Skipped = append(plan.Skipped, Skipped{Path: f.Path, Reason: "не Markdown и не картинка"})
+			}
 			continue
 		}
 		switch {
@@ -200,6 +212,57 @@ func buildPages(files []VaultFile, prefix string, plan *ImportPlan) []*ImportPag
 		return pages
 	}
 	return collect(root)
+}
+
+// collectAttachments берёт картинки одной вики, где бы в архиве они ни
+// лежали: Obsidian со «кратчайшими» ссылками находит файл по имени, и
+// ![[схема.png]] из любой папки найдёт его и в вики. Совпавшие имена из
+// разных папок разводятся « (2)» — ссылки по такому имени увидят первую.
+func collectAttachments(files []VaultFile, prefix string, plan *ImportPlan) []ImportAttachment {
+	var found []VaultFile
+	for _, f := range files {
+		rel, ok := strings.CutPrefix(f.Path, prefix)
+		if !ok || strings.HasPrefix(rel, ".obsidian/") || hasHiddenSegment(rel) || !IsImageName(rel) {
+			continue
+		}
+		found = append(found, f)
+	}
+	// по пути: какая из одноимённых получит имя без « (2)», не должно
+	// зависеть от порядка файлов в ZIP
+	sort.Slice(found, func(i, j int) bool { return found[i].Path < found[j].Path })
+
+	taken := map[string]bool{}
+	var out []ImportAttachment
+	for _, f := range found {
+		contentType := SniffImage(f.Path, f.Content)
+		switch {
+		case len(f.Content) > MaxAttachmentBytes:
+			plan.Skipped = append(plan.Skipped, Skipped{Path: f.Path, Reason: fmt.Sprintf("картинка больше %d МБ", MaxAttachmentBytes>>20)})
+			continue
+		case contentType == "":
+			plan.Skipped = append(plan.Skipped, Skipped{Path: f.Path, Reason: "содержимое — не картинка"})
+			continue
+		}
+		name := AttachmentName(path.Base(f.Path))
+		if unique := UniqueAttachmentName(name, taken); !strings.EqualFold(unique, path.Base(f.Path)) {
+			plan.Renamed++
+			name = unique
+		}
+		taken[strings.ToLower(name)] = true
+		out = append(out, ImportAttachment{Name: name, ContentType: contentType, Data: f.Content})
+	}
+	return out
+}
+
+// CountAttachments — сколько картинок во всех вики плана и сколько в них байт.
+func (p ImportPlan) CountAttachments() (count int, size int64) {
+	for _, w := range p.Wikis {
+		for _, a := range w.Attachments {
+			count++
+			size += int64(len(a.Data))
+		}
+	}
+	return count, size
 }
 
 // importTitle приводит имя файла к названию, которое вики примет: то, что

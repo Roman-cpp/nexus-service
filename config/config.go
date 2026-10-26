@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -26,6 +27,10 @@ type Config struct {
 	VAPIDPrivateKey string
 	// VAPIDSubject — контакт для push-сервисов: email или https-URL.
 	VAPIDSubject string
+
+	// WikiAttachmentsQuota — сколько байт картинок вики можно одному
+	// пользователю во всех его вики. Отдельно от «Диска», у которого квоты нет.
+	WikiAttachmentsQuota int64
 }
 
 // PushEnabled — заданы ли ключи Web Push.
@@ -41,6 +46,9 @@ func (c Config) Validate() error {
 	}
 	if c.PushEnabled() && c.VAPIDSubject == "" {
 		return fmt.Errorf("VAPID_SUBJECT обязателен вместе с VAPID-ключами (email или https-URL)")
+	}
+	if c.WikiAttachmentsQuota <= 0 {
+		return fmt.Errorf("WIKI_ATTACHMENTS_QUOTA_MB должен быть целым числом мегабайт больше нуля")
 	}
 	return nil
 }
@@ -73,7 +81,18 @@ func Load() Config {
 		VAPIDPrivateKey: strings.TrimSpace(os.Getenv("VAPID_PRIVATE_KEY")),
 		// библиотека сама дописывает mailto: к email — принимаем оба вида
 		VAPIDSubject: strings.TrimPrefix(strings.TrimSpace(os.Getenv("VAPID_SUBJECT")), "mailto:"),
+
+		WikiAttachmentsQuota: megabytes(getenv("WIKI_ATTACHMENTS_QUOTA_MB", "1024")),
 	}
+}
+
+// megabytes — «1024» в байтах; не число — 0, и Validate остановит старт.
+func megabytes(v string) int64 {
+	n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return n << 20
 }
 
 // buildDSN собирает postgres DSN из DB_HOST/DB_PORT/DB_USER/DB_PASSWORD/DB_NAME

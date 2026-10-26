@@ -367,6 +367,9 @@ func wikiParentParam(v *string) (*wiki.PageID, error) {
 }
 
 func wikiError(w http.ResponseWriter, err error) {
+	if attachmentError(w, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, wiki.ErrWikiNotFound):
 		writeNotFound(w, "Вики не найдена")

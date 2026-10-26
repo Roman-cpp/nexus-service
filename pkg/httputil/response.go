@@ -98,7 +98,10 @@ const (
 	// прочитал; клиент перечитывает ее, а не повторяет запрос как есть.
 	CodeVersionConflict = "VERSION_CONFLICT"
 	// CodeHasChildren — удаление записи с вложенными без явного согласия.
-	CodeHasChildren   = "HAS_CHILDREN"
+	CodeHasChildren = "HAS_CHILDREN"
+	// CodeQuotaExceeded — файл не помещается в место, отведенное
+	// пользователю; повтор не поможет, пока он что-то не удалит.
+	CodeQuotaExceeded = "QUOTA_EXCEEDED"
 	CodeInternalError = "INTERNAL_ERROR"
 )
 

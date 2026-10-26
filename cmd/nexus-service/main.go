@@ -87,7 +87,7 @@ func main() {
 	companyService := service.NewCompanyService(companyRepo, contactRepo, fileStorage)
 	companyHandler := handler.NewCompanyHandler(companyService)
 
-	wikiService := service.NewWikiService(postgres.NewWikiRepo(pool))
+	wikiService := service.NewWikiService(postgres.NewWikiRepo(pool), fileStorage, cfg.WikiAttachmentsQuota)
 	wikiHandler := handler.NewWikiHandler(wikiService)
 
 	projectService := service.NewProjectService(postgres.NewProjectRepo(pool))
