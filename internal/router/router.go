@@ -26,6 +26,8 @@ const (
 	companyWriteRateLimit = 60
 	// правка вики — явное «Сохранить», а не автосейв, как у заметок
 	wikiWriteRateLimit = 60
+	// галочки в строках задач проекта щелкают подряд — как у задач
+	projectWriteRateLimit = 60
 )
 
 func New(
@@ -41,6 +43,7 @@ func New(
 	cth *handler.ContactHandler,
 	coh *handler.CompanyHandler,
 	wh *handler.WikiHandler,
+	prh *handler.ProjectHandler,
 ) *chi.Mux {
 	r := chi.NewRouter()
 	r.Use(middleware.RedirectSlashes)
@@ -204,6 +207,27 @@ func New(
 					r.Patch("/pages/{id}", wh.Update)
 					r.Patch("/pages/{id}/move", wh.Move)
 					r.Delete("/pages/{id}", wh.Delete)
+				})
+			})
+			r.Route("/projects", func(r chi.Router) {
+				r.Use(ownermw.RateLimitByOwner(projectWriteRateLimit))
+				r.Get("/", prh.List)
+				r.Post("/", prh.Create)
+				r.Route("/{id}", func(r chi.Router) {
+					r.Get("/", prh.Get)
+					r.Patch("/", prh.Update)
+					r.Delete("/", prh.Delete)
+					r.Get("/topics", prh.ListTopics)
+					r.Post("/topics", prh.CreateTopic)
+					r.Patch("/topics/{topicId}", prh.UpdateTopic)
+					r.Patch("/topics/{topicId}/move", prh.MoveTopic)
+					r.Delete("/topics/{topicId}", prh.DeleteTopic)
+					r.Get("/tasks", prh.ListTasks)
+					r.Post("/tasks", prh.CreateTask)
+					r.Get("/tasks/{taskId}", prh.GetTask)
+					r.Patch("/tasks/{taskId}", prh.UpdateTask)
+					r.Patch("/tasks/{taskId}/move", prh.MoveTask)
+					r.Delete("/tasks/{taskId}", prh.DeleteTask)
 				})
 			})
 			r.Route("/push", func(r chi.Router) {
