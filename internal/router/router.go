@@ -28,6 +28,8 @@ const (
 	wikiWriteRateLimit = 60
 	// галочки в строках задач проекта щелкают подряд — как у задач
 	projectWriteRateLimit = 60
+	// заметка книги — автосейв, а читалка сохраняет страницу при листании
+	libraryWriteRateLimit = 120
 )
 
 func New(
@@ -44,6 +46,7 @@ func New(
 	coh *handler.CompanyHandler,
 	wh *handler.WikiHandler,
 	prh *handler.ProjectHandler,
+	lh *handler.LibraryHandler,
 ) *chi.Mux {
 	r := chi.NewRouter()
 	r.Use(middleware.RedirectSlashes)
@@ -236,6 +239,32 @@ func New(
 					r.Patch("/tasks/{taskId}", prh.UpdateTask)
 					r.Patch("/tasks/{taskId}/move", prh.MoveTask)
 					r.Delete("/tasks/{taskId}", prh.DeleteTask)
+				})
+			})
+			r.Route("/library", func(r chi.Router) {
+				r.Use(ownermw.RateLimitByOwner(libraryWriteRateLimit))
+				r.Get("/usage", lh.Usage)
+				r.Get("/shelves", lh.ListShelves)
+				r.Post("/shelves", lh.CreateShelf)
+				r.Patch("/shelves/{shelfId}", lh.UpdateShelf)
+				r.Delete("/shelves/{shelfId}", lh.DeleteShelf)
+				r.Get("/books", lh.List)
+				r.Post("/books", lh.Create)
+				r.Route("/books/{id}", func(r chi.Router) {
+					r.Get("/", lh.Get)
+					r.Patch("/", lh.Update)
+					r.Delete("/", lh.Delete)
+					r.Put("/progress", lh.SaveProgress)
+					r.Get("/file", lh.PDF)
+					r.Put("/file", lh.UploadPDF)
+					r.Delete("/file", lh.DeletePDF)
+					r.Get("/cover", lh.Cover)
+					r.Put("/cover", lh.UploadCover)
+					r.Delete("/cover", lh.DeleteCover)
+					r.Get("/marks", lh.ListMarks)
+					r.Post("/marks", lh.CreateMark)
+					r.Patch("/marks/{markId}", lh.UpdateMark)
+					r.Delete("/marks/{markId}", lh.DeleteMark)
 				})
 			})
 			r.Route("/push", func(r chi.Router) {

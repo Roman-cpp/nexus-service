@@ -1650,6 +1650,114 @@ Base path: `/api/v1/projects`
 
 ---
 
+## Library
+
+Base path: `/api/v1/library`
+
+Личная библиотека: книга — карточка со ссылкой на ресурс и/или загруженным
+PDF, полки, прогресс чтения и закладки страниц (миграция `000010`, ТЗ —
+`docs/tz-library.md` в корневом репозитории). PDF и обложки лежат в том же
+S3, что и «Диск», но в «Диске» не видны: у библиотеки своя квота
+`LIBRARY_QUOTA_MB` (по умолчанию 5120) на пользователя. Всё — только у
+владельца: чужая книга, полка или закладка — `404`.
+
+`today` — query-параметр `YYYY-MM-DD` у `POST`/`PATCH` книги и у
+`PUT …/progress`: «сегодня» пользователя для дат чтения, которые сервер
+ставит сам. Без него — день сервера в UTC.
+
+### Объект Book
+
+```json
+{
+  "id": "…", "title": "Мастер и Маргарита", "authors": ["Михаил Булгаков"],
+  "year": 1967, "url": "https://…", "status": "reading", "rating": 5,
+  "started_on": "2026-10-27", "finished_on": null,
+  "current_page": 12, "page_count": 480, "last_read_at": "…",
+  "shelf_ids": ["…"],
+  "file": {"id": "…", "size": 12345678, "created_at": "…"},
+  "cover": {"id": "…", "size": 48211, "created_at": "…"},
+  "description": "…", "note": "# Конспект",
+  "created_at": "…", "updated_at": "…"
+}
+```
+
+| Поле | Описание |
+|---|---|
+| `title` | Обязательно, до 300 символов |
+| `authors` | До 20 имён по 200 символов; пустые и повторы (без учёта регистра) отбрасываются, порядок сохраняется |
+| `year` | 0–3000 или `null` |
+| `url` | Пусто или `http(s)`-ссылка до 2000 символов |
+| `status` | `want` (по умолчанию) \| `reading` \| `done` \| `dropped`. Переход в `reading` ставит `started_on`, в `done` — `finished_on`, если они пусты и не заданы в том же запросе |
+| `rating` | 1–5 или `null` |
+| `started_on`, `finished_on` | `YYYY-MM-DD` или `null` |
+| `note` | Markdown, до 100 000 символов |
+| `shelf_ids` | Полки владельца; чужая или несуществующая — `400` по полю `shelf_ids` |
+| `current_page`, `page_count`, `last_read_at` | Пишет только читалка (`PUT …/progress`) и загрузка PDF |
+| `file`, `cover` | `null` — нет. `id` меняется при каждой замене |
+
+В списке (`GET /books`) у книг нет `description` и `note`.
+
+### Книги
+
+| Метод и путь | Что делает |
+|---|---|
+| `GET /books?status=&shelf=&q=&sort=` | `q` — подстрока названия или автора; `sort` = `updated` (по умолчанию) \| `title` \| `last_read` \| `added` |
+| `POST /books` | Поля объекта, кроме файлов и прогресса; `201` |
+| `GET /books/{id}` | Книга целиком |
+| `PATCH /books/{id}` | Любые поля, хотя бы одно; `year`, `rating`, даты очищаются `null` |
+| `DELETE /books/{id}` | Вместе с файлами, полками и закладками; идемпотентно — `204` |
+| `PUT /books/{id}/progress` | `{"page": N}` — где остановился; `updated_at` не меняет. Книга из `want` переходит в `reading` с `started_on = today`. Без PDF — `404`, страница больше `page_count` — `400` |
+
+### Файлы
+
+| Метод и путь | Что делает |
+|---|---|
+| `PUT /books/{id}/file` | multipart: `file` (PDF до 100 МБ — лимит gateway), необязательный `page_count`. Тип проверяется по сигнатуре `%PDF-1.x`/`%PDF-2.x` в начале строки в первых 1024 байтах. Замена сбрасывает `current_page` и закладки страниц |
+| `GET /books/{id}/file` | `http.ServeContent`: `Range`, `ETag` = id файла, `Cache-Control: private, no-cache`; `inline`, с `?download=1` — `attachment` (имя — название книги) |
+| `DELETE /books/{id}/file` | Удаляет PDF, прогресс и закладки; возвращает книгу. Нет файла — не ошибка |
+| `PUT /books/{id}/cover` | Тело — байты JPEG или PNG (до 3 МБ, до 4096 px), как фото контакта |
+| `GET /books/{id}/cover` | Обложка; кеш `immutable` — клиент добавляет `?v=<cover.id>` |
+| `DELETE /books/{id}/cover` | Возвращает книгу |
+| `GET /usage` | `{"used": байты, "limit": байты}` — PDF и обложки вместе |
+
+### Полки
+
+`{"id", "name", "color", "books", "created_at", "updated_at"}`: `name` — до
+100 символов, уникально у пользователя без учёта регистра (`409`); `color` —
+палитра проектов; `books` — сколько книг на полке. Список — по названию.
+
+| Метод и путь | Что делает |
+|---|---|
+| `GET /shelves` | Полки со счётчиками |
+| `POST /shelves` | `{"name", "color"}`; `201` |
+| `PATCH /shelves/{shelfId}` | `name` и/или `color` |
+| `DELETE /shelves/{shelfId}` | Книги остаются, только снимаются с полки; идемпотентно |
+
+### Закладки страниц
+
+`{"id", "book_id", "page", "label", "created_at"}`: `label` — до 200
+символов. Только у книги с PDF.
+
+| Метод и путь | Что делает |
+|---|---|
+| `GET /books/{id}/marks` | По номеру страницы |
+| `POST /books/{id}/marks` | `{"page", "label"}`; `201` |
+| `PATCH /books/{id}/marks/{markId}` | `{"label"}` |
+| `DELETE /books/{id}/marks/{markId}` | Идемпотентно — `204` |
+
+### Ошибки Library
+
+| HTTP статус | `error.code`        | Условие |
+|-------------|---------------------|---------|
+| `400`       | `VALIDATION_ERROR`  | Пустое или длинное название; не `http(s)`-ссылка; год, оценка, дата, статус, сортировка вне допустимых; чужая полка в `shelf_ids`; файл не PDF или обложка не JPEG/PNG; страница больше `page_count`; id не UUID |
+| `404`       | `NOT_FOUND`         | Книги, полки, закладки или файла нет либо они чужие |
+| `409`       | `CONFLICT`          | Полка с таким названием уже есть — `violations` с полем `name` |
+| `413`       | `PAYLOAD_TOO_LARGE` | PDF больше 100 МБ или тело JSON больше 2 МБ |
+| `413`       | `QUOTA_EXCEEDED`    | Файлы не помещаются в `LIBRARY_QUOTA_MB` |
+| `429`       | `RATE_LIMITED`      | Больше 120 модифицирующих запросов в минуту на пользователя |
+
+---
+
 ## Формат ответа
 
 Полный контракт тела ответа — в [response-format.md](../../../docs/architecture/api/response-format.md).

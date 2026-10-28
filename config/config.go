@@ -31,6 +31,10 @@ type Config struct {
 	// WikiAttachmentsQuota — сколько байт картинок вики можно одному
 	// пользователю во всех его вики. Отдельно от «Диска», у которого квоты нет.
 	WikiAttachmentsQuota int64
+
+	// LibraryQuota — сколько байт PDF и обложек библиотеки можно одному
+	// пользователю. Тоже отдельно от «Диска».
+	LibraryQuota int64
 }
 
 // PushEnabled — заданы ли ключи Web Push.
@@ -49,6 +53,9 @@ func (c Config) Validate() error {
 	}
 	if c.WikiAttachmentsQuota <= 0 {
 		return fmt.Errorf("WIKI_ATTACHMENTS_QUOTA_MB должен быть целым числом мегабайт больше нуля")
+	}
+	if c.LibraryQuota <= 0 {
+		return fmt.Errorf("LIBRARY_QUOTA_MB должен быть целым числом мегабайт больше нуля")
 	}
 	return nil
 }
@@ -83,6 +90,7 @@ func Load() Config {
 		VAPIDSubject: strings.TrimPrefix(strings.TrimSpace(os.Getenv("VAPID_SUBJECT")), "mailto:"),
 
 		WikiAttachmentsQuota: megabytes(getenv("WIKI_ATTACHMENTS_QUOTA_MB", "1024")),
+		LibraryQuota:         megabytes(getenv("LIBRARY_QUOTA_MB", "5120")),
 	}
 }
 
