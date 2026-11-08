@@ -35,6 +35,10 @@ type Config struct {
 	// LibraryQuota — сколько байт PDF и обложек библиотеки можно одному
 	// пользователю. Тоже отдельно от «Диска».
 	LibraryQuota int64
+
+	// MusicQuota — сколько байт аудио и обложек музыки можно одному
+	// пользователю. Тоже отдельно от «Диска».
+	MusicQuota int64
 }
 
 // PushEnabled — заданы ли ключи Web Push.
@@ -56,6 +60,9 @@ func (c Config) Validate() error {
 	}
 	if c.LibraryQuota <= 0 {
 		return fmt.Errorf("LIBRARY_QUOTA_MB должен быть целым числом мегабайт больше нуля")
+	}
+	if c.MusicQuota <= 0 {
+		return fmt.Errorf("MUSIC_QUOTA_MB должен быть целым числом мегабайт больше нуля")
 	}
 	return nil
 }
@@ -91,6 +98,7 @@ func Load() Config {
 
 		WikiAttachmentsQuota: megabytes(getenv("WIKI_ATTACHMENTS_QUOTA_MB", "1024")),
 		LibraryQuota:         megabytes(getenv("LIBRARY_QUOTA_MB", "5120")),
+		MusicQuota:           megabytes(getenv("MUSIC_QUOTA_MB", "10240")),
 	}
 }
 

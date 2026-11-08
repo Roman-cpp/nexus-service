@@ -1758,6 +1758,114 @@ S3, что и «Диск», но в «Диске» не видны: у библ�
 
 ---
 
+## Music
+
+Base path: `/api/v1/music`
+
+Личная музыка: трек — карточка с загруженным аудиофайлом и/или ссылками на
+сервисы, слова (простой текст или LRC) и плейлисты с ручным порядком
+(миграция `000011`, ТЗ — `docs/tz-music.md` в корневом репозитории). Аудио
+и обложки лежат в том же S3, что и «Диск», но в «Диске» не видны: у музыки
+своя квота `MUSIC_QUOTA_MB` (по умолчанию 10240) на пользователя. Всё —
+только у владельца: чужой трек или плейлист — `404`.
+
+### Объект Track
+
+```json
+{
+  "id": "…", "title": "Группа крови", "artist": "Кино", "album": "Группа крови",
+  "year": 1988, "track_no": 1, "duration_ms": 286000,
+  "links": [{"url": "https://music.yandex.ru/…", "label": ""}],
+  "favorite": true, "has_lyrics": true, "play_count": 3, "last_played_at": "…",
+  "playlist_ids": ["…"],
+  "file": {"id": "…", "size": 6912345, "content_type": "audio/mpeg", "created_at": "…"},
+  "cover": {"id": "…", "size": 48211, "content_type": "image/jpeg", "created_at": "…"},
+  "lyrics": "[00:12.30]Тёплое место…", "note": "# Аккорды",
+  "created_at": "…", "updated_at": "…"
+}
+```
+
+| Поле | Описание |
+|---|---|
+| `title` | Обязательно, до 300 символов |
+| `artist`, `album` | До 300 символов, строкой как есть |
+| `year` | 0–3000 или `null` |
+| `track_no` | 1–10000 или `null` — номер в альбоме |
+| `duration_ms` | ≥ 0 или `null`. Загрузка аудио с `duration_ms` пишет её сама |
+| `links` | До 10 ссылок `{url, label}`: `url` — `http(s)` до 2000 символов, `label` — до 100, необязательна. Пустые адреса и повторы отбрасываются, порядок сохраняется |
+| `lyrics` | До 50 000 символов: текст или LRC — сервер их не различает |
+| `note` | Markdown, до 20 000 символов |
+| `favorite` | «Нравится» |
+| `playlist_ids` | Плейлисты владельца; чужой или несуществующий — `400` по полю `playlist_ids`. В новые плейлисты трек встаёт в конец, из снятых — убирается |
+| `has_lyrics`, `play_count`, `last_played_at` | Только чтение |
+| `file`, `cover` | `null` — нет. `id` меняется при каждой замене; `content_type` — по содержимому файла |
+
+В списке (`GET /tracks`) и в плейлисте у треков нет `lyrics` и `note`.
+
+### Треки
+
+| Метод и путь | Что делает |
+|---|---|
+| `GET /tracks?q=&artist=&album=&favorite=&has=&sort=` | `q` — подстрока названия, исполнителя или альбома; `artist`, `album` — точное совпадение без учёта регистра; `favorite=true`; `has` = `file` \| `link` \| `lyrics`; `sort` = `added` (по умолчанию) \| `title` \| `artist` (исполнитель → альбом → номер) \| `played` |
+| `POST /tracks` | Поля объекта, кроме файлов и счётчиков; `201` |
+| `GET /tracks/{id}` | Трек целиком |
+| `PATCH /tracks/{id}` | Любые поля, хотя бы одно; `year`, `track_no`, `duration_ms` очищаются `null` |
+| `DELETE /tracks/{id}` | Вместе с файлами и местами в плейлистах; идемпотентно — `204` |
+| `POST /tracks/{id}/played` | +1 к `play_count`, `last_played_at` = сейчас; `updated_at` не меняет; `204` |
+
+### Файлы
+
+| Метод и путь | Что делает |
+|---|---|
+| `PUT /tracks/{id}/file` | multipart: `file` (до 100 МБ — лимит gateway), необязательный `duration_ms`. Формат — по сигнатуре: MP3 (`ID3` или кадр MPEG), AAC (ADTS), M4A (`ftyp`), OGG/Opus (`OggS`), FLAC (`fLaC`), WAV (`RIFF…WAVE`), WebM. Сервер не перекодирует |
+| `GET /tracks/{id}/file` | `http.ServeContent`: `Range`, `ETag` = id файла, `Cache-Control: private, no-cache`; `inline`, с `?download=1` — `attachment` с именем «Исполнитель — Название.ext» |
+| `DELETE /tracks/{id}/file` | Возвращает трек. Нет файла — не ошибка |
+| `PUT /tracks/{id}/cover` | Тело — байты JPEG или PNG (до 3 МБ, до 4096 px) |
+| `GET /tracks/{id}/cover` | Обложка; кеш `immutable` — клиент добавляет `?v=<cover.id>` |
+| `DELETE /tracks/{id}/cover` | Возвращает трек |
+| `GET /usage` | `{"used": байты, "limit": байты}` — аудио и обложки вместе |
+
+### Плейлисты
+
+```json
+{
+  "id": "…", "name": "В дорогу", "description": "", "color": "green",
+  "tracks": 12, "duration_ms": 2712000,
+  "covers": [{"track_id": "…", "cover_id": "…"}],
+  "created_at": "…", "updated_at": "…"
+}
+```
+
+`name` — до 100 символов, уникально у пользователя без учёта регистра
+(`409`); `description` — до 1000; `color` — палитра проектов; `covers` —
+обложки первых (до 4) треков с обложкой, для коллажа. Список — по названию.
+`GET`/`PATCH` одного плейлиста и операции с его треками возвращают его же с
+полем `items` — треки по порядку.
+
+| Метод и путь | Что делает |
+|---|---|
+| `GET /playlists` | Плейлисты со счётчиками |
+| `POST /playlists` | `{"name", "description", "color"}`; `201` |
+| `GET /playlists/{playlistId}` | С треками по порядку |
+| `PATCH /playlists/{playlistId}` | `name`, `description` и/или `color` |
+| `DELETE /playlists/{playlistId}` | Треки остаются; идемпотентно — `204` |
+| `POST /playlists/{playlistId}/tracks` | `{"track_ids": [...], "position": N}` — с места `position` (с нуля), без него — в конец; уже стоящие пропускаются; чужой трек — `400` |
+| `PUT /playlists/{playlistId}/order` | `{"track_ids": [...]}` — весь новый порядок. Не перестановка текущего состава — `409` |
+| `DELETE /playlists/{playlistId}/tracks/{trackId}` | Убрать трек; его нет в плейлисте — не ошибка |
+
+### Ошибки Music
+
+| HTTP статус | `error.code`        | Условие |
+|-------------|---------------------|---------|
+| `400`       | `VALIDATION_ERROR`  | Пустое или длинное название; не `http(s)`-ссылка или больше 10 ссылок; год, номер, длительность, сортировка, `has` вне допустимых; чужой плейлист в `playlist_ids` или трек в `track_ids`; файл не аудио или обложка не JPEG/PNG; id не UUID |
+| `404`       | `NOT_FOUND`         | Трека, плейлиста или файла нет либо они чужие |
+| `409`       | `CONFLICT`          | Плейлист с таким названием уже есть (`violations` с полем `name`); новый порядок не совпадает с составом плейлиста |
+| `413`       | `PAYLOAD_TOO_LARGE` | Аудиофайл больше 100 МБ или тело JSON больше 2 МБ |
+| `413`       | `QUOTA_EXCEEDED`    | Файлы не помещаются в `MUSIC_QUOTA_MB` |
+| `429`       | `RATE_LIMITED`      | Больше 120 модифицирующих запросов в минуту на пользователя |
+
+---
+
 ## Формат ответа
 
 Полный контракт тела ответа — в [response-format.md](../../../docs/architecture/api/response-format.md).

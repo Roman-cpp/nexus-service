@@ -30,6 +30,8 @@ const (
 	projectWriteRateLimit = 60
 	// заметка книги — автосейв, а читалка сохраняет страницу при листании
 	libraryWriteRateLimit = 120
+	// заметка и слова трека — автосейв, а «Нравится» щелкают подряд
+	musicWriteRateLimit = 120
 )
 
 func New(
@@ -47,6 +49,7 @@ func New(
 	wh *handler.WikiHandler,
 	prh *handler.ProjectHandler,
 	lh *handler.LibraryHandler,
+	mh *handler.MusicHandler,
 ) *chi.Mux {
 	r := chi.NewRouter()
 	r.Use(middleware.RedirectSlashes)
@@ -265,6 +268,34 @@ func New(
 					r.Post("/marks", lh.CreateMark)
 					r.Patch("/marks/{markId}", lh.UpdateMark)
 					r.Delete("/marks/{markId}", lh.DeleteMark)
+				})
+			})
+			r.Route("/music", func(r chi.Router) {
+				r.Use(ownermw.RateLimitByOwner(musicWriteRateLimit))
+				r.Get("/usage", mh.Usage)
+				r.Get("/playlists", mh.ListPlaylists)
+				r.Post("/playlists", mh.CreatePlaylist)
+				r.Route("/playlists/{playlistId}", func(r chi.Router) {
+					r.Get("/", mh.GetPlaylist)
+					r.Patch("/", mh.UpdatePlaylist)
+					r.Delete("/", mh.DeletePlaylist)
+					r.Post("/tracks", mh.AddToPlaylist)
+					r.Put("/order", mh.ReorderPlaylist)
+					r.Delete("/tracks/{trackId}", mh.RemoveFromPlaylist)
+				})
+				r.Get("/tracks", mh.List)
+				r.Post("/tracks", mh.Create)
+				r.Route("/tracks/{id}", func(r chi.Router) {
+					r.Get("/", mh.Get)
+					r.Patch("/", mh.Update)
+					r.Delete("/", mh.Delete)
+					r.Post("/played", mh.Played)
+					r.Get("/file", mh.Audio)
+					r.Put("/file", mh.UploadAudio)
+					r.Delete("/file", mh.DeleteAudio)
+					r.Get("/cover", mh.Cover)
+					r.Put("/cover", mh.UploadCover)
+					r.Delete("/cover", mh.DeleteCover)
 				})
 			})
 			r.Route("/push", func(r chi.Router) {

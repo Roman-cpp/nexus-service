@@ -96,6 +96,9 @@ func main() {
 	libraryService := service.NewLibraryService(postgres.NewLibraryRepo(pool), fileStorage, cfg.LibraryQuota)
 	libraryHandler := handler.NewLibraryHandler(libraryService)
 
+	musicService := service.NewMusicService(postgres.NewMusicRepo(pool), fileStorage, cfg.MusicQuota)
+	musicHandler := handler.NewMusicHandler(musicService)
+
 	// Напоминания о мероприятиях — через Web Push. Без VAPID-ключей сервис
 	// работает, просто уведомлений нет: и подписки, и воркер выключены.
 	// sender — интерфейс, а не *WebPushSender: типизированный nil в
@@ -128,6 +131,7 @@ func main() {
 		wikiHandler,
 		projectHandler,
 		libraryHandler,
+		musicHandler,
 	)
 
 	srv := &http.Server{
