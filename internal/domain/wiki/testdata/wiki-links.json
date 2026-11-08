@@ -1,0 +1,115 @@
+{
+	"$comment": "Общие примеры разбора [[…]] — docs/tz-md-editor.md, приложение А. Один и тот же файл проверяют ui-kit (TypeScript) и сервер вики (Go). `links` — ссылки в тексте по порядку; пустой массив — ссылок нет.",
+	"cases": [
+		{
+			"text": "[[Обзор]]",
+			"links": [
+				{ "embed": false, "target": "Обзор", "heading": null, "alias": null }
+			]
+		},
+		{
+			"text": "[[Обзор|см. обзор]]",
+			"links": [
+				{
+					"embed": false,
+					"target": "Обзор",
+					"heading": null,
+					"alias": "см. обзор"
+				}
+			]
+		},
+		{
+			"text": "[[Обзор#API]]",
+			"links": [
+				{ "embed": false, "target": "Обзор", "heading": "API", "alias": null }
+			]
+		},
+		{
+			"text": "[[Обзор#API|про API]]",
+			"links": [
+				{
+					"embed": false,
+					"target": "Обзор",
+					"heading": "API",
+					"alias": "про API"
+				}
+			]
+		},
+		{
+			"text": "[[Проекты/Обзор]]",
+			"links": [
+				{
+					"embed": false,
+					"target": "Проекты/Обзор",
+					"heading": null,
+					"alias": null
+				}
+			]
+		},
+		{
+			"text": "[[#Установка]]",
+			"links": [
+				{ "embed": false, "target": "", "heading": "Установка", "alias": null }
+			]
+		},
+		{
+			"text": "![[схема.png]]",
+			"links": [
+				{ "embed": true, "target": "схема.png", "heading": null, "alias": null }
+			]
+		},
+		{
+			"text": "![[схема.png|300]]",
+			"links": [
+				{
+					"embed": true,
+					"target": "схема.png",
+					"heading": null,
+					"alias": "300"
+				}
+			]
+		},
+		{
+			"text": "![[Обзор#API]]",
+			"links": [
+				{ "embed": true, "target": "Обзор", "heading": "API", "alias": null }
+			]
+		},
+		{
+			"text": "[[ Обзор ]]",
+			"links": [
+				{ "embed": false, "target": "Обзор", "heading": null, "alias": null }
+			]
+		},
+		{ "text": "[[]]", "links": [] },
+		{ "text": "[[ ]]", "links": [] },
+		{ "text": "[[|подпись]]", "links": [] },
+		{ "text": "`[[Обзор]]`", "links": [] },
+		{ "text": "\\[[Обзор]]", "links": [] },
+		{
+			"text": "[[Обзор]]]",
+			"links": [
+				{ "embed": false, "target": "Обзор", "heading": null, "alias": null }
+			]
+		},
+		{ "text": "[[Обзор\nдальше]]", "links": [] },
+		{
+			"text": "см. [[А]] и [[Б|бэ]]",
+			"links": [
+				{ "embed": false, "target": "А", "heading": null, "alias": null },
+				{ "embed": false, "target": "Б", "heading": null, "alias": "бэ" }
+			]
+		},
+		{
+			"text": "| [[Обзор\\|кратко]] |\n| --- |",
+			"links": [
+				{
+					"embed": false,
+					"target": "Обзор",
+					"heading": null,
+					"alias": "кратко"
+				}
+			]
+		}
+	]
+}

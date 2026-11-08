@@ -2,6 +2,7 @@ package service
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -26,11 +27,14 @@ const obsidianAppJSON = `{
 `
 
 type WikiService struct {
-	repo wiki.Repository
+	repo    wiki.Repository
+	storage wiki.AttachmentStorage
+	// quota — сколько байт вложений можно владельцу во всех его вики.
+	quota int64
 }
 
-func NewWikiService(repo wiki.Repository) *WikiService {
-	return &WikiService{repo: repo}
+func NewWikiService(repo wiki.Repository, storage wiki.AttachmentStorage, quota int64) *WikiService {
+	return &WikiService{repo: repo, storage: storage, quota: quota}
 }
 
 // ── Вики ────────────────────────────────────────────────────────────────────
@@ -87,15 +91,28 @@ func (s *WikiService) UpdateWiki(ctx context.Context, ownerID string, id wiki.Wi
 	return w, nil
 }
 
-// DeleteWiki удаляет вики со всеми страницами. Подтверждение — забота
-// клиента: отдельный эндпоинт на вики целиком случайно не вызвать.
+// DeleteWiki удаляет вики со всеми страницами и вложениями. Подтверждение —
+// забота клиента: отдельный эндпоинт на вики целиком случайно не вызвать.
 // Отсутствующая вики — не ошибка, как и у страниц.
+//
+// Строки вложений уходят каскадом, а байты в S3 — отдельно, после того как
+// база на них уже не ссылается: ключи для этого читаются до удаления.
 func (s *WikiService) DeleteWiki(ctx context.Context, ownerID string, id wiki.WikiID) error {
-	err := s.repo.DeleteWiki(ctx, ownerID, id)
+	attachments, err := s.repo.ListAttachments(ctx, ownerID, id)
+	if err != nil {
+		return err
+	}
+	err = s.repo.DeleteWiki(ctx, ownerID, id)
 	if errors.Is(err, wiki.ErrWikiNotFound) {
 		return nil
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	for _, a := range attachments {
+		s.deleteObjects(ctx, a.StorageKey)
+	}
+	return nil
 }
 
 // ── Страницы ────────────────────────────────────────────────────────────────
@@ -286,7 +303,8 @@ func (s *WikiService) WriteAllArchive(ctx context.Context, ownerID string, w io.
 
 // writeVault пишет одну вики под префиксом prefix. Тексты читаются из базы по
 // одному и сразу уходят в ZIP — вся вики в памяти не собирается. Текст
-// кладется как есть: он уже в синтаксисе Obsidian.
+// кладется как есть: он уже в синтаксисе Obsidian. Вложения — в
+// _attachments/, куда их кладет и сам Obsidian по настройкам из app.json.
 func (s *WikiService) writeVault(ctx context.Context, zw *zip.Writer, ownerID string, wikiID wiki.WikiID, prefix string) error {
 	nodes, err := s.repo.Tree(ctx, ownerID, wikiID)
 	if err != nil {
@@ -310,7 +328,7 @@ func (s *WikiService) writeVault(ctx context.Context, zw *zip.Writer, ownerID st
 		return err
 	}
 
-	return s.repo.EachContent(ctx, ownerID, wikiID, func(id wiki.PageID, content string) error {
+	err = s.repo.EachContent(ctx, ownerID, wikiID, func(id wiki.PageID, content string) error {
 		path, ok := paths[id]
 		if !ok {
 			return nil
@@ -326,6 +344,43 @@ func (s *WikiService) writeVault(ctx context.Context, zw *zip.Writer, ownerID st
 		_, err = io.WriteString(entry, content)
 		return err
 	})
+	if err != nil {
+		return err
+	}
+	return s.writeAttachments(ctx, zw, ownerID, wikiID, prefix+attachmentsDir+"/")
+}
+
+// attachmentsDir — папка вложений в архиве; та же, что attachmentFolderPath
+// в obsidianAppJSON.
+const attachmentsDir = "_attachments"
+
+// writeAttachments копирует байты вложений из хранилища в архив потоком.
+// PNG, JPEG, GIF и WebP уже сжаты — второй раз их не жмем.
+func (s *WikiService) writeAttachments(ctx context.Context, zw *zip.Writer, ownerID string, wikiID wiki.WikiID, dir string) error {
+	attachments, err := s.repo.ListAttachments(ctx, ownerID, wikiID)
+	if err != nil {
+		return err
+	}
+	for _, a := range attachments {
+		method := zip.Store
+		if a.ContentType == "image/svg+xml" || a.ContentType == "image/bmp" {
+			method = zip.Deflate
+		}
+		entry, err := zw.CreateHeader(&zip.FileHeader{Name: dir + a.Name, Method: method, Modified: a.UpdatedAt})
+		if err != nil {
+			return err
+		}
+		rc, err := s.storage.Get(ctx, a.StorageKey)
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(entry, rc)
+		rc.Close()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ── Импорт ──────────────────────────────────────────────────────────────────
@@ -338,11 +393,15 @@ const (
 	maxImportEntries      = 20000
 	maxImportPages        = 5000
 	maxImportTextBytes    = 100 << 20
+	maxImportImageBytes   = 200 << 20
 )
 
-// Import раскладывает архив на вики и страницы и пишет всё одной
-// транзакцией. Не-Markdown файлы, тексты не в UTF-8 и больше 1 МБ не
-// попадают в вики — ответ перечисляет их.
+// Import раскладывает архив на вики, страницы и вложения и пишет всё одной
+// транзакцией. Файлы не Markdown и не картинки, тексты не в UTF-8 и больше
+// 1 МБ, картинки больше 10 МБ не попадают в вики — ответ перечисляет их.
+//
+// Байты картинок уходят в хранилище до транзакции: S3 в нее не входит. Не
+// удалась запись в базу — загруженное удаляется.
 func (s *WikiService) Import(ctx context.Context, ownerID string, archive io.ReaderAt, size int64, fileName, name string) (*wiki.ImportResult, error) {
 	if name = wiki.NormalizeTitle(name); name != "" {
 		if err := wiki.ValidateWikiName(name); err != nil {
@@ -389,8 +448,16 @@ func (s *WikiService) Import(ctx context.Context, ownerID string, archive io.Rea
 		taken[strings.ToLower(w.Name)] = true
 	}
 
+	attachmentsCount, attachmentsSize := plan.CountAttachments()
+	if attachmentsSize > 0 {
+		if err := s.checkQuota(ctx, ownerID, attachmentsSize); err != nil {
+			return nil, err
+		}
+	}
+
 	result := &wiki.ImportResult{
-		Pages: total,
+		Pages:       total,
+		Attachments: attachmentsCount,
 		// пустой список — [], а не null: клиенту не нужно отличать «нет» от «не прислали»
 		Skipped:      append([]wiki.Skipped{}, plan.Skipped[:min(len(plan.Skipped), wiki.MaxSkippedShown)]...),
 		SkippedCount: len(plan.Skipped),
@@ -413,39 +480,63 @@ func (s *WikiService) Import(ctx context.Context, ownerID string, archive io.Rea
 		}
 		flatten(iw.Pages, nil)
 
+		var attachments []*wiki.Attachment
+		for _, ia := range iw.Attachments {
+			attachments = append(attachments, wiki.NewAttachment(ownerID, wk.ID, ia.Name, ia.ContentType, int64(len(ia.Data))))
+		}
+
 		wk.PagesCount = len(pages)
-		imported = append(imported, wiki.ImportedWiki{Wiki: wk, Pages: pages})
+		imported = append(imported, wiki.ImportedWiki{Wiki: wk, Pages: pages, Attachments: attachments})
 		result.Wikis = append(result.Wikis, wk)
 	}
 
+	var stored []string
+	for i, iw := range plan.Wikis {
+		for j, ia := range iw.Attachments {
+			key := imported[i].Attachments[j].StorageKey
+			if err := s.storage.Put(ctx, key, bytes.NewReader(ia.Data)); err != nil {
+				s.deleteObjects(ctx, stored...)
+				return nil, err
+			}
+			stored = append(stored, key)
+		}
+	}
+
 	if err := s.repo.ImportWikis(ctx, imported); err != nil {
+		s.deleteObjects(ctx, stored...)
 		return nil, err
 	}
 	return result, nil
 }
 
-// readVaultFiles читает из архива тексты .md; у остальных файлов берется
-// только путь — для устройства архива и списка пропущенного. Файл больше
-// предела страницы читается на байт сверх него: этого хватает, чтобы его
-// отбросить, не распаковывая целиком.
+// readVaultFiles читает из архива тексты .md и картинки; у остальных
+// файлов берется только путь — для устройства архива и списка пропущенного.
+// Файл больше предела страницы или картинки читается на байт сверх него:
+// этого хватает, чтобы его отбросить, не распаковывая целиком.
 func readVaultFiles(zr *zip.Reader) ([]wiki.VaultFile, error) {
 	files := make([]wiki.VaultFile, 0, len(zr.File))
-	var textBytes, pages int
+	var textBytes, imageBytes, pages int
 	for _, f := range zr.File {
 		vf := wiki.VaultFile{Path: f.Name}
+		if !f.FileInfo().IsDir() && wiki.IsImageName(f.Name) {
+			data, err := readZipEntry(f, wiki.MaxAttachmentBytes+1)
+			if err != nil {
+				return nil, err
+			}
+			imageBytes += len(data)
+			if imageBytes > maxImportImageBytes {
+				return nil, validation.New("file", fmt.Sprintf("Картинок в архиве больше %d МБ", maxImportImageBytes>>20))
+			}
+			vf.Content = data
+		}
 		if !f.FileInfo().IsDir() && strings.EqualFold(path.Ext(f.Name), ".md") {
 			pages++
 			if pages > maxImportPages {
 				return nil, validation.New("file", fmt.Sprintf("В архиве больше %d страниц", maxImportPages))
 			}
-			rc, err := f.Open()
+			content, err := readZipEntry(f, wiki.MaxContentBytes+1)
 			if err != nil {
-				return nil, validation.New("file", "Архив повреждён: не читается "+f.Name)
-			}
-			content, err := io.ReadAll(io.LimitReader(rc, wiki.MaxContentBytes+1))
-			rc.Close()
-			if err != nil {
-				return nil, validation.New("file", "Архив повреждён: не читается "+f.Name)
+				return nil, err
 			}
 			textBytes += len(content)
 			if textBytes > maxImportTextBytes {
@@ -456,6 +547,20 @@ func readVaultFiles(zr *zip.Reader) ([]wiki.VaultFile, error) {
 		files = append(files, vf)
 	}
 	return files, nil
+}
+
+// readZipEntry читает не больше limit байт файла архива.
+func readZipEntry(f *zip.File, limit int64) ([]byte, error) {
+	rc, err := f.Open()
+	if err != nil {
+		return nil, validation.New("file", "Архив повреждён: не читается "+f.Name)
+	}
+	defer rc.Close()
+	data, err := io.ReadAll(io.LimitReader(rc, limit))
+	if err != nil {
+		return nil, validation.New("file", "Архив повреждён: не читается "+f.Name)
+	}
+	return data, nil
 }
 
 func hasNode(nodes []wiki.Node, id wiki.PageID) bool {

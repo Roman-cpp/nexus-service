@@ -106,6 +106,18 @@ func (r *WikiRepo) ImportWikis(ctx context.Context, wikis []wiki.ImportedWiki) e
 		if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 			return wikiTitleTaken(err)
 		}
+
+		if len(iw.Attachments) == 0 {
+			continue
+		}
+		batch = &pgx.Batch{}
+		for _, a := range iw.Attachments {
+			batch.Queue(`INSERT INTO wiki_attachments (`+wikiAttachmentColumns+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+				a.ID, a.OwnerID, a.WikiID, a.Name, a.ContentType, a.Size, a.StorageKey, a.CreatedAt, a.UpdatedAt)
+		}
+		if err := tx.SendBatch(ctx, batch).Close(); err != nil {
+			return wikiAttachmentNameTaken(err)
+		}
 	}
 	return tx.Commit(ctx)
 }

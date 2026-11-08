@@ -87,8 +87,17 @@ func main() {
 	companyService := service.NewCompanyService(companyRepo, contactRepo, fileStorage)
 	companyHandler := handler.NewCompanyHandler(companyService)
 
-	wikiService := service.NewWikiService(postgres.NewWikiRepo(pool))
+	wikiService := service.NewWikiService(postgres.NewWikiRepo(pool), fileStorage, cfg.WikiAttachmentsQuota)
 	wikiHandler := handler.NewWikiHandler(wikiService)
+
+	projectService := service.NewProjectService(postgres.NewProjectRepo(pool))
+	projectHandler := handler.NewProjectHandler(projectService)
+
+	libraryService := service.NewLibraryService(postgres.NewLibraryRepo(pool), fileStorage, cfg.LibraryQuota)
+	libraryHandler := handler.NewLibraryHandler(libraryService)
+
+	musicService := service.NewMusicService(postgres.NewMusicRepo(pool), fileStorage, cfg.MusicQuota)
+	musicHandler := handler.NewMusicHandler(musicService)
 
 	// Напоминания о мероприятиях — через Web Push. Без VAPID-ключей сервис
 	// работает, просто уведомлений нет: и подписки, и воркер выключены.
@@ -120,6 +129,9 @@ func main() {
 		contactHandler,
 		companyHandler,
 		wikiHandler,
+		projectHandler,
+		libraryHandler,
+		musicHandler,
 	)
 
 	srv := &http.Server{

@@ -26,6 +26,12 @@ const (
 	companyWriteRateLimit = 60
 	// правка вики — явное «Сохранить», а не автосейв, как у заметок
 	wikiWriteRateLimit = 60
+	// галочки в строках задач проекта щелкают подряд — как у задач
+	projectWriteRateLimit = 60
+	// заметка книги — автосейв, а читалка сохраняет страницу при листании
+	libraryWriteRateLimit = 120
+	// заметка и слова трека — автосейв, а «Нравится» щелкают подряд
+	musicWriteRateLimit = 120
 )
 
 func New(
@@ -41,6 +47,9 @@ func New(
 	cth *handler.ContactHandler,
 	coh *handler.CompanyHandler,
 	wh *handler.WikiHandler,
+	prh *handler.ProjectHandler,
+	lh *handler.LibraryHandler,
+	mh *handler.MusicHandler,
 ) *chi.Mux {
 	r := chi.NewRouter()
 	r.Use(middleware.RedirectSlashes)
@@ -193,6 +202,8 @@ func New(
 				// все вики разом — статический путь раньше /{wikiId}
 				r.Get("/archive", wh.AllArchive)
 				r.Post("/import", wh.Import)
+				// квота — одна на все вики пользователя
+				r.Get("/attachments/quota", wh.AttachmentsQuota)
 				r.Route("/{wikiId}", func(r chi.Router) {
 					r.Get("/", wh.GetWiki)
 					r.Patch("/", wh.UpdateWiki)
@@ -204,6 +215,87 @@ func New(
 					r.Patch("/pages/{id}", wh.Update)
 					r.Patch("/pages/{id}/move", wh.Move)
 					r.Delete("/pages/{id}", wh.Delete)
+					r.Get("/attachments", wh.ListAttachments)
+					r.Post("/attachments", wh.UploadAttachment)
+					r.Get("/attachments/{attachmentId}", wh.Attachment)
+					r.Patch("/attachments/{attachmentId}", wh.RenameAttachment)
+					r.Delete("/attachments/{attachmentId}", wh.DeleteAttachment)
+					r.Get("/attachments/{attachmentId}/usage", wh.AttachmentUsage)
+				})
+			})
+			r.Route("/projects", func(r chi.Router) {
+				r.Use(ownermw.RateLimitByOwner(projectWriteRateLimit))
+				r.Get("/", prh.List)
+				r.Post("/", prh.Create)
+				r.Route("/{id}", func(r chi.Router) {
+					r.Get("/", prh.Get)
+					r.Patch("/", prh.Update)
+					r.Delete("/", prh.Delete)
+					r.Get("/topics", prh.ListTopics)
+					r.Post("/topics", prh.CreateTopic)
+					r.Patch("/topics/{topicId}", prh.UpdateTopic)
+					r.Patch("/topics/{topicId}/move", prh.MoveTopic)
+					r.Delete("/topics/{topicId}", prh.DeleteTopic)
+					r.Get("/tasks", prh.ListTasks)
+					r.Post("/tasks", prh.CreateTask)
+					r.Get("/tasks/{taskId}", prh.GetTask)
+					r.Patch("/tasks/{taskId}", prh.UpdateTask)
+					r.Patch("/tasks/{taskId}/move", prh.MoveTask)
+					r.Delete("/tasks/{taskId}", prh.DeleteTask)
+				})
+			})
+			r.Route("/library", func(r chi.Router) {
+				r.Use(ownermw.RateLimitByOwner(libraryWriteRateLimit))
+				r.Get("/usage", lh.Usage)
+				r.Get("/shelves", lh.ListShelves)
+				r.Post("/shelves", lh.CreateShelf)
+				r.Patch("/shelves/{shelfId}", lh.UpdateShelf)
+				r.Delete("/shelves/{shelfId}", lh.DeleteShelf)
+				r.Get("/books", lh.List)
+				r.Post("/books", lh.Create)
+				r.Route("/books/{id}", func(r chi.Router) {
+					r.Get("/", lh.Get)
+					r.Patch("/", lh.Update)
+					r.Delete("/", lh.Delete)
+					r.Put("/progress", lh.SaveProgress)
+					r.Get("/file", lh.PDF)
+					r.Put("/file", lh.UploadPDF)
+					r.Delete("/file", lh.DeletePDF)
+					r.Get("/cover", lh.Cover)
+					r.Put("/cover", lh.UploadCover)
+					r.Delete("/cover", lh.DeleteCover)
+					r.Get("/marks", lh.ListMarks)
+					r.Post("/marks", lh.CreateMark)
+					r.Patch("/marks/{markId}", lh.UpdateMark)
+					r.Delete("/marks/{markId}", lh.DeleteMark)
+				})
+			})
+			r.Route("/music", func(r chi.Router) {
+				r.Use(ownermw.RateLimitByOwner(musicWriteRateLimit))
+				r.Get("/usage", mh.Usage)
+				r.Get("/playlists", mh.ListPlaylists)
+				r.Post("/playlists", mh.CreatePlaylist)
+				r.Route("/playlists/{playlistId}", func(r chi.Router) {
+					r.Get("/", mh.GetPlaylist)
+					r.Patch("/", mh.UpdatePlaylist)
+					r.Delete("/", mh.DeletePlaylist)
+					r.Post("/tracks", mh.AddToPlaylist)
+					r.Put("/order", mh.ReorderPlaylist)
+					r.Delete("/tracks/{trackId}", mh.RemoveFromPlaylist)
+				})
+				r.Get("/tracks", mh.List)
+				r.Post("/tracks", mh.Create)
+				r.Route("/tracks/{id}", func(r chi.Router) {
+					r.Get("/", mh.Get)
+					r.Patch("/", mh.Update)
+					r.Delete("/", mh.Delete)
+					r.Post("/played", mh.Played)
+					r.Get("/file", mh.Audio)
+					r.Put("/file", mh.UploadAudio)
+					r.Delete("/file", mh.DeleteAudio)
+					r.Get("/cover", mh.Cover)
+					r.Put("/cover", mh.UploadCover)
+					r.Delete("/cover", mh.DeleteCover)
 				})
 			})
 			r.Route("/push", func(r chi.Router) {

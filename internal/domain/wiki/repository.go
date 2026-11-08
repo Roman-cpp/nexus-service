@@ -38,12 +38,35 @@ type Repository interface {
 	// EachContent отдает тексты всех страниц вики по одной — для архива,
 	// без загрузки всей вики в память.
 	EachContent(ctx context.Context, ownerID string, wikiID WikiID, fn func(id PageID, content string) error) error
+
+	// ListAttachments — вложения вики по имени.
+	ListAttachments(ctx context.Context, ownerID string, wikiID WikiID) ([]*Attachment, error)
+	// GetAttachment ищет вложение в этой вики владельца.
+	GetAttachment(ctx context.Context, ownerID string, wikiID WikiID, id AttachmentID) (*Attachment, error)
+	// CreateAttachment — ErrAttachmentNameTaken, если имя уже занято.
+	CreateAttachment(ctx context.Context, a *Attachment) error
+	// RenameAttachment пишет имя и updated_at; ErrAttachmentNameTaken — имя
+	// занято, ErrAttachmentNotFound — вложения нет.
+	RenameAttachment(ctx context.Context, a *Attachment) error
+	DeleteAttachment(ctx context.Context, ownerID string, wikiID WikiID, id AttachmentID) error
+	// AttachmentsSize — сколько байт занимают вложения владельца во всех вики.
+	AttachmentsSize(ctx context.Context, ownerID string) (int64, error)
 }
 
-// ImportedWiki — вики и ее страницы, готовые к записи.
+// AttachmentStorage — байты вложений; то же S3, что у «Диска», но в
+// «Диске» они не видны и в его место не входят.
+type AttachmentStorage interface {
+	Put(ctx context.Context, path string, r io.Reader) error
+	Get(ctx context.Context, path string) (io.ReadSeekCloser, error)
+	Delete(ctx context.Context, path string) error
+}
+
+// ImportedWiki — вики, ее страницы и вложения, готовые к записи. Байты
+// вложений к этому моменту уже в хранилище.
 type ImportedWiki struct {
-	Wiki  *Wiki
-	Pages []*Page
+	Wiki        *Wiki
+	Pages       []*Page
+	Attachments []*Attachment
 }
 
 // ImportResult — что получилось из архива.
@@ -55,6 +78,7 @@ type ImportResult struct {
 	Skipped      []Skipped `json:"skipped"`
 	SkippedCount int       `json:"skipped_count"`
 	Renamed      int       `json:"renamed_count"`
+	Attachments  int       `json:"attachments_count"`
 }
 
 // MaxSkippedShown — сколько пропущенных файлов перечислять в ответе: архив
@@ -84,6 +108,22 @@ type Service interface {
 	// Obsidian). name — название вики, если в архиве одна; пусто — из имени
 	// файла или папки.
 	Import(ctx context.Context, ownerID string, archive io.ReaderAt, size int64, fileName, name string) (*ImportResult, error)
+
+	ListAttachments(ctx context.Context, ownerID string, wikiID WikiID) ([]*Attachment, error)
+	// UploadAttachment сохраняет картинку. Занятое имя дополняется « (2)»:
+	// вставленный из буфера «image.png» не должен ни затирать прежний, ни
+	// отказывать.
+	UploadAttachment(ctx context.Context, ownerID string, wikiID WikiID, fileName string, r io.Reader) (*Attachment, error)
+	// OpenAttachment открывает байты вложения на чтение.
+	OpenAttachment(ctx context.Context, ownerID string, wikiID WikiID, id AttachmentID) (*Attachment, io.ReadSeekCloser, error)
+	// RenameAttachment меняет имя. Ссылки на старое имя в страницах не
+	// переписываются — клиент предупреждает о них заранее (AttachmentUsage).
+	RenameAttachment(ctx context.Context, ownerID string, wikiID WikiID, id AttachmentID, name string) (*Attachment, error)
+	DeleteAttachment(ctx context.Context, ownerID string, wikiID WikiID, id AttachmentID) error
+	// AttachmentUsage — страницы вики, которые ссылаются на вложение.
+	AttachmentUsage(ctx context.Context, ownerID string, wikiID WikiID, id AttachmentID) ([]PageRef, error)
+	// AttachmentsQuota — занятое вложениями место владельца и его предел.
+	AttachmentsQuota(ctx context.Context, ownerID string) (*Quota, error)
 }
 
 type WikiDTO struct {
