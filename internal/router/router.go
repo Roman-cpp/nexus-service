@@ -32,6 +32,8 @@ const (
 	libraryWriteRateLimit = 120
 	// заметка и слова трека — автосейв, а «Нравится» щелкают подряд
 	musicWriteRateLimit = 120
+	// «Посмотрел» щелкают прямо в списке
+	movieWriteRateLimit = 60
 )
 
 func New(
@@ -50,6 +52,7 @@ func New(
 	prh *handler.ProjectHandler,
 	lh *handler.LibraryHandler,
 	mh *handler.MusicHandler,
+	mvh *handler.MovieHandler,
 ) *chi.Mux {
 	r := chi.NewRouter()
 	r.Use(middleware.RedirectSlashes)
@@ -297,6 +300,17 @@ func New(
 					r.Put("/cover", mh.UploadCover)
 					r.Delete("/cover", mh.DeleteCover)
 				})
+			})
+			r.Route("/movies", func(r chi.Router) {
+				r.Use(ownermw.RateLimitByOwner(movieWriteRateLimit))
+				r.Get("/", mvh.List)
+				r.Post("/", mvh.Create)
+				r.Get("/{id}", mvh.Get)
+				r.Patch("/{id}", mvh.Update)
+				r.Delete("/{id}", mvh.Delete)
+				r.Get("/{id}/poster", mvh.Poster)
+				r.Put("/{id}/poster", mvh.SetPoster)
+				r.Delete("/{id}/poster", mvh.DeletePoster)
 			})
 			r.Route("/push", func(r chi.Router) {
 				r.Get("/config", ph.Config)
